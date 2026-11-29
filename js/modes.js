@@ -246,7 +246,6 @@ export class OpenWorldMode {
     // settlement garrisons stream in/out around the player
     for (const l of w.locs) { const d = dist2(l, p.pos); if (d < 270 && !this.spawned.has(l.id)) { this.spawned.add(l.id); this.garrison(l); } else if (d > 430 && this.spawned.has(l.id)) { this.spawned.delete(l.id); for (const c of g.chars.filter(c => c.loc === l)) g.remove(c); } }
     for (const c of g.chars.slice()) { if (c.isPlayer || c.loc) continue; if (c.gone != null) { c.gone -= 0.5; if (c.gone <= 0) g.remove(c); } else if (c.team !== 'hunters' && dist2(c.pos, p.pos) > 380) g.remove(c); }
-    for (const v of g.vehicles) v.model.root.visible = dist2(v.pos, p.pos) < 500;
     // roaming patrols to jump (or be jumped by)
     this.patrolT -= 0.5;
     if (this.patrolT <= 0 && p.alive && g.chars.length < 34) { this.patrolT = 22 + Math.random() * 25; const a = g.camYaw + Math.PI + (Math.random() - 0.5) * 2.4, d = 110 + Math.random() * 50, f = Math.random() < 0.75 ? pick(ENEMY_OF[this.faction]) : 'albatross'; this.squad(f, p.pos.x + Math.sin(a) * d, p.pos.z + Math.cos(a) * d, 2 + Math.floor(Math.random() * 2), { x: p.pos.x, z: p.pos.z, r: 60 }); }
@@ -259,7 +258,7 @@ export class OpenWorldMode {
   }
   hud() {
     const g = this.game, p = g.player, s = this.sortie, m = this.mission, l = g.world.nearestLoc(p.pos.x, p.pos.z); let prompt = null;
-    if (p.alive) { if (p.vehicle) prompt = 'Exit vehicle'; else if (!p.waterOnly && g.vehicles.some(v => !v.driver && v.pos.distanceTo(p.pos) < 4.5)) prompt = 'Drive'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board'; }
+    if (p.alive) { if (p.vehicle) prompt = 'Exit vehicle'; else if (g.nearVehicle(p)) prompt = 'Drive'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board'; }
     return { top: s ? `<span>💰 Loot ${this.loot()}</span><span>×${s.mult.toFixed(2)}</span><span>Stake ${s.stake}</span>` : `<span>Free roam</span><span>${dist2(l, p.pos) < l.R * 1.6 ? l.name : 'The Ice'}</span>`,
       objective: s ? (s.bust ? '⚠ Bounty hunters inbound. Survive!' : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '') : 'Explore, or start a sortie at a friendly Mission Board',
       dead: !p.alive ? `Recovering in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt };

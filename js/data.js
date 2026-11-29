@@ -244,3 +244,20 @@ export const CODEX = [
     ['Supply Drop', 'Crates from the mainlands, delivered wherever the wind allows.'],
   ] },
 ];
+
+// Every drivable vehicle. max = top speed (m/s), resist = share of incoming damage the driver takes,
+// seat < -5 hides the driver inside the hull, water = boats and subs that cannot leave the water.
+export const VEHICLES = {
+  waddle: { name: 'Waddle Technical', f: 'penguins', max: 30, acc: 16, turn: 1.9, r: 1.3, cam: 7.5, resist: 0.8, seat: 0.75, desc: 'Super fast, lightweight snowmobile. Skis steer, the rear track drives.' },
+  gentoo: { name: 'P2 Gentoo', f: 'penguins', max: 13, acc: 7, turn: 1.1, r: 2.6, cam: 11, resist: 0.3, seat: -9, desc: 'Mobile medium tank with a turreted snowball cannon.', gun: { name: 'Snowball cannon', cd: 1.7, speed: 95, g: 9, dmg: 120, blast: 8, size: 0.6, h: 2.1, fwd: 4, tz: 0.2 } },
+  icecrawler: { name: 'Icecrawler IFV', f: 'penguins', max: 17, acc: 9, turn: 1.3, r: 2.8, cam: 12, resist: 0.4, seat: -9, desc: 'Low, wide troop carrier with a fast-firing autocannon.', gun: { name: 'Autocannon', cd: 0.3, speed: 170, g: 0, dmg: 34, blast: 2.2, size: 0.3, h: 2.1, fwd: 2.6, tz: 0.9 } },
+  rockhopper: { name: 'P4 Rockhopper', f: 'penguins', max: 11, acc: 6, turn: 1.2, r: 2.3, cam: 10, resist: 0.45, seat: -9, desc: 'Older generation tank on famously springy suspension.', gun: { name: 'Short cannon', cd: 2.2, speed: 80, g: 9, dmg: 95, blast: 7, size: 0.55, h: 1.9, fwd: 3.2, tz: -0.1 } },
+  mlrs: { name: 'Abominable Snowman MLRS', f: 'penguins', max: 10, acc: 5, turn: 0.9, r: 2.8, cam: 13, resist: 0.5, seat: -9, desc: 'Rocket artillery. Fires a twelve-rocket salvo, then reloads.', gun: { name: 'Rocket salvo', cd: 0.28, salvo: 12, reload: 7, speed: 62, g: 16, dmg: 70, blast: 6.5, size: 0.5, h: 4, fwd: 1.5, tz: -1.1, spread: 0.05 } },
+  buggy: { name: 'Sandpiper Buggy', f: 'seals', max: 25, acc: 14, turn: 1.8, r: 1.6, cam: 8, resist: 0.8, seat: 0.5, desc: 'Stripped-down beach assault buggy on balloon tyres.' },
+  manta: { name: 'Manta SDV', f: 'seals', water: true, float: -0.35, max: 26, acc: 12, turn: 1.6, r: 1.8, cam: 8, resist: 0.7, seat: 0.5, desc: 'Swimmer delivery vehicle with twin shrouded propellers.' },
+  skiff: { name: 'Pebble Skiff', f: 'penguins', water: true, max: 19, acc: 10, turn: 1.7, r: 1.6, cam: 8, resist: 0.85, seat: 0.45, desc: 'Inflatable raiding dinghy with an outboard motor.' },
+  schooner: { name: 'Floebreaker Schooner', f: 'penguins', water: true, max: 12, acc: 4, turn: 0.8, r: 3, cam: 20, camH: 5, resist: 0.5, seat: -9, desc: 'Twin-mast patrol schooner with an ice-cutting prow.' },
+  corvette: { name: 'Katabatic-class Corvette', f: 'penguins', water: true, max: 15, acc: 4, turn: 0.6, r: 4.5, cam: 32, camH: 8, resist: 0.3, seat: -9, desc: 'Escort warship with a turreted deck gun.', gun: { name: 'Deck gun', cd: 1.5, speed: 110, g: 8, dmg: 120, blast: 8, size: 0.7, h: 4.2, fwd: 5, tz: 8 } },
+  remora: { name: 'Remora', f: 'orcas', water: true, max: 22, acc: 9, turn: 1.3, r: 2.4, cam: 14, camH: 3.5, resist: 0.5, seat: -9, desc: 'Orca escort gunboat with a rapid-fire turret.', gun: { name: 'Pulse turret', cd: 0.45, speed: 150, g: 0, dmg: 40, blast: 2.5, size: 0.35, h: 2.4, fwd: 3, tz: 2.2 } },
+  longboat: { name: 'Tusk Longboat', f: 'walrus', water: true, max: 13, acc: 5, turn: 0.9, r: 2.6, cam: 16, camH: 4, resist: 0.6, seat: -9, desc: 'Shield-lined walrus raiding ship.' },
+};

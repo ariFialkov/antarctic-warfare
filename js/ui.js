@@ -1,6 +1,6 @@
 // Menus, HUD, minimap, save data.
 import * as THREE from '../vendor/three.module.min.js';
-import { FACTIONS, CLASSES, WEAPONS, SPECIALS, CODEX, clamp } from './data.js';
+import { FACTIONS, CLASSES, WEAPONS, SPECIALS, VEHICLES, CODEX, clamp } from './data.js';
 import { SkirmishMode, BRMode, OpenWorldMode, rollFate, BR_TABLE, BR_PLAYERS, SKIRMISH_WIN, SKIRMISH_PAY } from './modes.js';
 import { X0, Z0, CELL, NX, NZ } from './world.js';
 import { audio } from './audio.js';
@@ -62,7 +62,7 @@ export class UI {
         <button class="mode" data-act="setup" data-k="skirmish"><i style="background:var(--orange)"></i><span class="ico">⚔️</span><b>Skirmish</b><small>Quick 8v8 battle against a random opponent at a random location. Winner doubles their stake.</small></button>
         <button class="mode" data-act="setup" data-k="br"><i style="background:var(--purple)"></i><span class="ico">👑</span><b>Battle Royale</b><small>${BR_PLAYERS} animals, one shrinking blizzard. Top 5 get paid, last one standing takes 8×.</small></button>
       </div>
-      <div class="menu-foot"><button class="btn sm ghost" data-act="codex">📖 Armoury</button><button class="btn sm ghost" data-act="settings">⚙ Settings</button><button class="btn sm ghost" data-act="info">ℹ How it works</button>${p.coins < 25 ? '<button class="btn sm orange" data-act="relief">🦐 Claim Krill Relief (+500)</button>' : ''}<button class="btn sm ghost" data-act="fs">⛶ Fullscreen</button></div></div>`);
+      <div class="menu-foot"><button class="btn sm ghost" data-act="codex">📖 Armoury</button><a class="btn sm ghost" href="weapons-catalog/" target="_blank" rel="noopener" style="text-decoration:none">🗂 Catalog</a><button class="btn sm ghost" data-act="settings">⚙ Settings</button><button class="btn sm ghost" data-act="info">ℹ How it works</button>${p.coins < 25 ? '<button class="btn sm orange" data-act="relief">🦐 Claim Krill Relief (+500)</button>' : ''}<button class="btn sm ghost" data-act="fs">⛶ Fullscreen</button></div></div>`);
   }
   act_relief() { if (this.p.coins < 25) { this.p.coins += 500; store.save(); audio.coin(); } this.showMenu(); }
   act_fs() { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); }
@@ -157,7 +157,7 @@ export class UI {
     const info = m.hud(), slot = p.weapons[p.cur];
     if (this.frame % 4 === 0) {
       $('hpFill').style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%'; $('hpText').textContent = Math.ceil(Math.max(0, p.hp)) + ' / ' + p.maxHp; $('hpFill').style.filter = p.hp < p.maxHp * 0.35 ? 'hue-rotate(-110deg)' : '';
-      $('wName').textContent = p.vehicle ? { waddle: 'Waddle Technical', gentoo: 'P2 Gentoo', manta: 'Manta SDV' }[p.vehicle.type] : slot.def.name;
+      $('wName').textContent = p.vehicle ? VEHICLES[p.vehicle.type].name : slot.def.name;
       $('wAmmo').innerHTML = p.vehicle ? '' : p.reload > 0 ? '<small>reloading…</small>' : slot.def.type === 'melee' ? '<small>melee</small>' : `${slot.ammo}<small> / ${slot.def.mag}</small>`;
       $('spIcon').textContent = SPECIALS[p.cls.special].icon; $('spFill').style.height = clamp(p.specialCd / SPECIALS[p.cls.special].cd * 100, 0, 100) + '%';
       $('btnSpecial').style.opacity = p.specialCd > 0 ? 0.4 : 1;

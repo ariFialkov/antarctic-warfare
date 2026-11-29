@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { World, X0, Z0 } from './world.js';
 import { makeVehicle } from './models.js';
 import { makeChar } from './animals.js';
-import { FACTIONS, CLASSES, WEAPONS, SPECIALS, BOT_NAMES, clamp, lerp, pick } from './data.js';
+import { FACTIONS, CLASSES, WEAPONS, SPECIALS, VEHICLES, BOT_NAMES, clamp, lerp, pick } from './data.js';
 import { audio } from './audio.js';
 
 const V = () => new THREE.Vector3();
@@ -12,7 +12,7 @@ const angDiff = (a, b) => { let d = (a - b) % 6.2832; if (d > Math.PI) d -= 6.28
 const CLIMB = 0.95, BODY = { seals: 1.3, walrus: 1.4, orcas: 2.1 }; // steepest walkable grade; body scale per faction
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const PREF = { melee: 0, shotgun: 11, flame: 9, auto: 26, semi: 32, sniper: 75, launcher: 38 };
-const VEH = { waddle: { max: 30, acc: 16, turn: 1.9, r: 1.3, cam: 7.5, resist: 0.8, seat: 0.75 }, gentoo: { max: 13, acc: 7, turn: 1.1, r: 2.6, cam: 11, resist: 0.3, seat: -9 }, manta: { max: 26, acc: 12, turn: 1.6, r: 1.8, cam: 8, resist: 0.7, seat: 0.5 } };
+const VEH = VEHICLES;
 
 export class Game {
   constructor(canvas, input, ui, settings) {
@@ -42,7 +42,7 @@ export class Game {
     for (const c of this.chars) this.scene.remove(c.model.root); for (const v of this.vehicles) this.scene.remove(v.model.root);
     this.chars = []; this.vehicles = []; this.projs = []; this.ghosts = []; this.puffs = []; this.strikes = []; this.player = null; this.zoneMesh.visible = false; this.beacon.visible = false; this.ring.visible = false;
   }
-  start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
+  start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; for (const l of this.world.locs) for (const pv of l.vehicles) { let x = pv.x, z = pv.z; if (VEH[pv.type].water && this.world.h(x, z) > -1.4) { const wp = this.world.waterPointNear(x, z, 120); if (!wp) continue; x = wp.x; z = wp.z; } this.spawnVehicle(pv.type, x, z, pv.yaw, pv.ac); } mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
   stop() { if (this.mode && this.mode.dispose) this.mode.dispose(); this.clear(); this.mode = null; this.input.setEnabled(false); this.ui.showHud(false); }
   hostile(a, b) { if (a === b) return false; return this.mode && this.mode.hostile ? this.mode.hostile(a, b) : a.team !== b.team; }
 
@@ -217,25 +217,26 @@ export class Game {
   }
 
   // ---------- vehicles ----------
-  spawnVehicle(type, x, z, yaw = 0) { const model = makeVehicle(type), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0 }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
+  spawnVehicle(type, x, z, yaw = 0, ac) { const model = makeVehicle(type, ac), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0, shots: 0 }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
   placeVehicle(v) {
-    const w = this.world; v.pos.y = v.type === 'manta' ? Math.max(w.h(v.pos.x, v.pos.z), -0.35) : w.ground(v.pos.x, v.pos.z);
-    w.normal(v.pos.x, v.pos.z, _n); if (v.pos.y <= -0.3) _n.set(0, 1, 0);
+    const w = this.world, s = VEH[v.type]; v.pos.y = s.water ? Math.max(w.h(v.pos.x, v.pos.z), s.float || 0) : w.ground(v.pos.x, v.pos.z);
+    w.normal(v.pos.x, v.pos.z, _n); if (s.water || v.pos.y <= -0.3) _n.set(0, 1, 0);
     _q.setFromAxisAngle(UP, v.yaw); _q2.setFromUnitVectors(UP, _n); v.model.root.quaternion.copy(_q2).multiply(_q); v.model.root.position.copy(v.pos);
   }
+  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open' || p.waterOnly) return null; let best = null, bd = 1e9; for (const v of this.vehicles) { if (v.driver) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - VEH[v.type].r; if (d < 3.2 && d < bd) { bd = d; best = v; } } return best; }
   enterVehicle(c, v) { c.vehicle = v; v.driver = c; c.vel.set(0, 0, 0); }
-  exitVehicle(c) { const v = c.vehicle; if (!v) return; v.driver = null; v.speed = 0; c.vehicle = null; c.pos.x += Math.cos(v.yaw) * 2.6; c.pos.z -= Math.sin(v.yaw) * 2.6; c.pos.y = this.world.ground(c.pos.x, c.pos.z); c.model.root.visible = true; }
+  exitVehicle(c) { const v = c.vehicle; if (!v) return; v.driver = null; v.speed = 0; c.vehicle = null; const ex = VEH[v.type].r + 1.4; c.pos.x += Math.cos(v.yaw) * ex; c.pos.z -= Math.sin(v.yaw) * ex; c.pos.y = this.world.ground(c.pos.x, c.pos.z); c.model.root.visible = true; }
   driveVehicle(v, dt, thr, steer) {
     const s = VEH[v.type], w = this.world, h = w.h(v.pos.x, v.pos.z), wet = h < -0.6;
-    let max = s.max; if (v.type === 'manta' ? !wet : wet) max = v.type === 'manta' ? 2 : 4;
+    let max = s.max; if (s.water ? !wet : wet) max = s.water ? 2 : 4;
     const target = thr * (thr < 0 ? max * 0.4 : max); v.speed += clamp(target - v.speed, -s.acc * 2 * dt, s.acc * dt);
     if (Math.abs(v.speed) > max) v.speed *= 0.94;
     v.yaw -= steer * s.turn * dt * clamp(v.speed / 6, -1, 1);
     const ox = v.pos.x, oz = v.pos.z; v.pos.x += Math.sin(v.yaw) * v.speed * dt; v.pos.z += Math.cos(v.yaw) * v.speed * dt;
-    if (v.type !== 'manta') { const nh = w.h(v.pos.x, v.pos.z); if (nh > h + 0.001 && nh > 0) { const sl = w.slope(v.pos.x, v.pos.z); if (sl > 0.72) { v.pos.x = ox; v.pos.z = oz; v.speed *= 0.6; } else if (sl > 0.15) { const f = clamp(1.15 - sl * 1.25, 0.25, 1); v.pos.x = ox + (v.pos.x - ox) * f; v.pos.z = oz + (v.pos.z - oz) * f; if (f < 0.7) v.speed *= 0.985; } } }
+    if (!s.water) { const nh = w.h(v.pos.x, v.pos.z); if (nh > h + 0.001 && nh > 0) { const sl = w.slope(v.pos.x, v.pos.z); if (sl > 0.72) { v.pos.x = ox; v.pos.z = oz; v.speed *= 0.6; } else if (sl > 0.15) { const f = clamp(1.15 - sl * 1.25, 0.25, 1); v.pos.x = ox + (v.pos.x - ox) * f; v.pos.z = oz + (v.pos.z - oz) * f; if (f < 0.7) v.speed *= 0.985; } } }
     if (w.collide(v.pos, s.r)) v.speed *= 0.9;
     v.pos.x = clamp(v.pos.x, X0 + 25, -X0 - 25); v.pos.z = clamp(v.pos.z, Z0 + 25, -Z0 - 25);
-    if (v.type === 'manta' && w.h(v.pos.x, v.pos.z) > 0.6) { v.pos.x = ox; v.pos.z = oz; v.speed = 0; }
+    if (s.water && w.h(v.pos.x, v.pos.z) > -0.5 && w.h(v.pos.x, v.pos.z) >= h) { v.pos.x = ox; v.pos.z = oz; v.speed = 0; }
     this.placeVehicle(v); v.cd -= dt; v.model.update(v, dt, steer, this.time);
     if (Math.abs(v.speed) > 8) { for (const o of this.chars) if (o.alive && o !== v.driver && this.hostile(v.driver, o) && Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) < s.r + o.r + 0.3 && this.time - (o.ranOver || -9) > 0.8) { o.ranOver = this.time; this.damage(o, 45 + Math.abs(v.speed) * 2.5, v.driver, 'roadkill'); } if (Math.random() < 0.5) this.puff(v.pos.x - Math.sin(v.yaw) * 1.5, v.pos.y + 0.2, v.pos.z - Math.cos(v.yaw) * 1.5, 1, 0xffffff, 1.5, 0.7); }
   }
@@ -252,7 +253,16 @@ export class Game {
       if (inp.touch && !v) { let best = null, ba = 0.14; for (const o of this.chars) { if (!o.alive || !this.hostile(p, o)) continue; const d = p.pos.distanceTo(o.pos); if (d > wd.range || d < 2) continue; const a = Math.abs(angDiff(Math.atan2(o.pos.x - p.pos.x, o.pos.z - p.pos.z), this.camYaw)); if (a < ba) { ba = a; best = o; } } if (best) { const d = Math.hypot(best.pos.x - p.pos.x, best.pos.z - p.pos.z); this.camYaw += angDiff(Math.atan2(best.pos.x - p.pos.x, best.pos.z - p.pos.z), this.camYaw) * Math.min(1, dt * 4); this.camPitch += (Math.atan2(best.pos.y + best.h * 0.5 - p.pos.y - p.h * 0.9, d) + 0.06 - this.camPitch) * Math.min(1, dt * 2.5); } }
       if (v) {
         this.driveVehicle(v, dt, inp.mz, inp.mx); p.pos.copy(v.pos); p.yaw = v.yaw; p.vel.set(Math.sin(v.yaw) * v.speed, 0, Math.cos(v.yaw) * v.speed);
-        if (v.model.turret) { v.model.turret.rotation.y = this.camYaw - v.yaw; v.model.elev.rotation.x = -clamp(this.camPitch + 0.06, -0.12, 0.45); if (inp.fire && v.cd <= 0) { v.cd = 1.7; v.model.kick = 1; this.puff(v.pos.x + Math.sin(this.camYaw) * 5.2, v.pos.y + 2.4, v.pos.z + Math.cos(this.camYaw) * 5.2, 9, 0xffffff, 3, 0.7); _b.set(v.pos.x + Math.sin(this.camYaw) * 4, v.pos.y + 2.1, v.pos.z + Math.cos(this.camYaw) * 4); this.ballistic(_b, this.aim, 95, 9, _c); this.shoot(_b, _c, 95, 9, 120, p, 4, 8, 0xffffff, 0.6); audio.shot('launcher', 0); this.shake = 0.4; } }
+        const vd = VEH[v.type], G = vd.gun;
+        if (v.model.turret) { v.model.turret.rotation.y = this.camYaw - v.yaw; v.model.elev.rotation.x = -clamp(this.camPitch + 0.06, -0.12, 0.45); }
+        if (G && inp.fire && v.cd <= 0) {
+          v.cd = G.cd; if (G.salvo && ++v.shots >= G.salvo) { v.shots = 0; v.cd = G.reload; this.ui.toast('Reloading rocket pods…'); }
+          v.model.kick = 1; const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
+          _b.set(v.pos.x + Math.sin(v.yaw) * G.tz + sy * G.fwd, v.pos.y + G.h, v.pos.z + Math.cos(v.yaw) * G.tz + cy * G.fwd);
+          if (G.g > 0) this.ballistic(_b, this.aim, G.speed, G.g, _c); else _c.copy(this.aim).sub(_b).normalize();
+          if (G.spread) _c.set(_c.x + (Math.random() - 0.5) * G.spread, _c.y + (Math.random() - 0.5) * G.spread, _c.z + (Math.random() - 0.5) * G.spread).normalize();
+          this.shoot(_b, _c, G.speed, G.g, G.dmg, p, 5, G.blast, 0xffffff, G.size); this.puff(_b.x, _b.y, _b.z, G.dmg > 60 ? 9 : 3, 0xffffff, 2.5, 0.5); audio.shot(G.dmg > 60 ? 'launcher' : 'sniper', 0); this.shake = Math.max(this.shake, G.dmg > 60 ? 0.4 : 0.12);
+        }
         if (inp.take('use')) this.exitVehicle(p);
       } else {
         const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
@@ -264,14 +274,14 @@ export class Game {
         if (inp.take('reload')) this.startReload(p);
         if (inp.fire) { if (Math.abs(angDiff(this.camYaw, p.yaw)) < 0.5) this.fire(p, this.aim, ads ? 0.4 : 1); }
         if (inp.take('special')) this.useSpecial(p, this.aim);
-        if (inp.take('use')) { const nv = this.vehicles.find(x => !x.driver && x.pos.distanceTo(p.pos) < 4.5); if (nv && !p.waterOnly) this.enterVehicle(p, nv); else this.mode.onUse && this.mode.onUse(); }
+        if (inp.take('use')) { const nv = this.nearVehicle(p); if (nv) this.enterVehicle(p, nv); else this.mode.onUse && this.mode.onUse(); }
       }
       inp.take('jump');
     } else { this.camYaw += dt * 0.3; inp.edges = {}; }
     // camera
     const big = Math.max(1, p.h / 1.7), vs = v ? VEH[v.type] : null, dist = (v ? vs.cam : ads ? (wd.type === 'sniper' ? 1.4 : 2.6) : 5.4) * (v ? 1 : 0.5 + 0.5 * big), fov = ads ? (wd.type === 'sniper' ? 24 : 48) : p.sliding ? 76 : 68;
     if (Math.abs(this.camera.fov - fov) > 0.1) { this.camera.fov = lerp(this.camera.fov, fov, Math.min(1, dt * 10)); this.camera.updateProjectionMatrix(); }
-    const pivot = this.vPivot.set(p.pos.x, p.pos.y + (v ? 2.2 : p.h * 0.95), p.pos.z), rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw), sh = (v ? 0 : ads ? 0.55 : 0.85) * Math.sqrt(big);
+    const pivot = this.vPivot.set(p.pos.x, p.pos.y + (v ? vs.camH || 2.2 : p.h * 0.95), p.pos.z), rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw), sh = (v ? 0 : ads ? 0.55 : 0.85) * Math.sqrt(big);
     let D = dist; for (let s = 0.25; s <= 1.001; s += 0.125) { const t = dist * s; if (w.pointBlocked(pivot.x - dir.x * t + rx * sh, pivot.y - dir.y * t + 0.2, pivot.z - dir.z * t + rz * sh)) { D = Math.max(0.6, t - dist * 0.125 - 0.2); break; } }
     this.camDist = lerp(this.camDist || D, D, D < (this.camDist || D) ? 1 : Math.min(1, dt * 6));
     const cam = this.camera; cam.position.set(pivot.x - dir.x * this.camDist + rx * sh, pivot.y - dir.y * this.camDist + 0.35, pivot.z - dir.z * this.camDist + rz * sh);
@@ -314,6 +324,8 @@ export class Game {
       if (c.alive) { if (this.time - c.lastHit > 6 && c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + dt * (c.isPlayer ? 7 : 3)); if (c.ai) this.updateBot(c, dt); }
     }
     if (p) this.updatePlayer(dt);
+    // parked vehicles are solid and only drawn nearby
+    for (const v of this.vehicles) { const dx = v.pos.x - this.camera.position.x, dz = v.pos.z - this.camera.position.z, near = dx * dx + dz * dz < 520 * 520; v.model.root.visible = near; if (!near) continue; const vr = VEH[v.type].r * 0.85; for (const c of this.chars) { if (!c.alive || c.vehicle || c.waterOnly) continue; const cx = c.pos.x - v.pos.x, cz = c.pos.z - v.pos.z, m = vr + c.r * 0.6, d2 = cx * cx + cz * cz; if (d2 < m * m && d2 > 1e-4 && Math.abs(c.pos.y - v.pos.y) < 3) { const d = Math.sqrt(d2); c.pos.x = v.pos.x + cx / d * m; c.pos.z = v.pos.z + cz / d * m; } } }
     // soft separation
     const cs = this.chars; for (let i = 0; i < cs.length; i++) { const a = cs[i]; if (!a.alive || a.vehicle) continue; for (let j = i + 1; j < cs.length; j++) { const b = cs[j]; if (!b.alive || b.vehicle) continue; const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, m = a.r + b.r, d2 = dx * dx + dz * dz; if (d2 < m * m && d2 > 1e-4) { const d = Math.sqrt(d2), push = (m - d) * 0.5; a.pos.x -= dx / d * push; a.pos.z -= dz / d * push; b.pos.x += dx / d * push; b.pos.z += dz / d * push; } } }
     for (let i = cs.length - 1; i >= 0; i--) { const c = cs[i]; this.animate(c, dt); if (!c.alive && c.deadT > 5 && !c.isPlayer && !c.keep) this.remove(c); }

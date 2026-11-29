@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, bakedMat, wheel, gunBarrel } from './kit.js';
 import { WEAPONS } from './data.js';
+import { HULL, SPEC } from './hardware.js';
 
 const cache = {};
 const geo = (key, fn) => cache[key] || (cache[key] = (() => { const k = new Kit(); fn(k); return k.bake().geometry; })());
@@ -95,7 +96,7 @@ function beltGeo(len, h, w) { // closed track loop in the yz-plane with UVs runn
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); return belts[key] = g;
 }
 function belt(len, h, w, x, y, z) { const m = new THREE.Mesh(beltGeo(len, h, w), treadMat()); m.position.set(x, y, z); m.castShadow = true; m.material.side = THREE.DoubleSide; return m; }
-function spinWheel(r, w, x, y, z, gold) { const m = part(gold ? 'whG' : 'wh', k => wheel(k, 0, 0, 0, 0.5, 1, gold ? 0x38404f : 0x2a3040, gold ? GOLD : STEEL), true); m.scale.set(w, r * 2, r * 2); m.position.set(x, y, z); m.userData.r = r; return m; }
+function spinWheel(r, w, x, y, z, gold, tan) { const m = part(tan ? 'whT' : gold ? 'whG' : 'wh', k => wheel(k, 0, 0, 0, 0.5, 1, tan ? BLACK : gold ? 0x38404f : 0x2a3040, tan ? 0xd9c49a : gold ? GOLD : STEEL), true); m.scale.set(w, r * 2, r * 2); m.position.set(x, y, z); m.userData.r = r; return m; }
 
 const BUILD = {
   waddle() {
@@ -147,4 +148,23 @@ const BUILD = {
   },
 };
 const clamp1 = v => Math.max(-0.06, Math.min(0.06, v));
-export function makeVehicle(type) { const m = BUILD[type](); m.update({ speed: 0 }, 0, 0, 0); return m; }
+// every other vehicle: a baked hull plus running gear, steering wheels and a turret as moving parts
+function generic(type, ac) {
+  const sp = SPEC[type], root = new THREE.Group(), rock = new THREE.Group(), sides = [], wheels = [], seed = Math.random() * 9; root.add(rock);
+  rock.add(part('hw_' + type + ac, k => HULL[type](k, Math.random, ac), true));
+  if (sp.tr) { const [x, len, h, w, n, fc] = sp.tr, r = h / 2;
+    for (const s of [-1, 1]) { const b = belt(len, h, w, s * x, 0, 0), ws = []; root.add(b); for (let i = 0; i < n; i++) ws.push(spinWheel(r * 0.62, w * 0.9, s * x, r * 0.7, -len / 2 + r + (len - 2 * r) * i / (n - 1))); ws.push(spinWheel(r * 0.5, w * 0.96, s * x, r * 1.15, len / 2 - r * 0.7, true), spinWheel(r * 0.5, w * 0.94, s * x, r * 1.15, -len / 2 + r * 0.7)); for (const q of ws) root.add(q); sides.push({ b, ws, s }); }
+    rock.add(part('fd_' + type, k => { for (const s of [-1, 1]) k.p('rbox', fc, s * x, h + 0.12, 0, w * 1.25, 0.1, len * 0.96).p('rbox', fc, s * x, h - 0.04, len * 0.49, w * 1.25, 0.36, 0.07, -0.5).p('rbox', fc, s * x, h - 0.04, -len * 0.49, w * 1.25, 0.36, 0.07, 0.5); }, true)); }
+  if (sp.wheels) for (const [x, y, z, r, w, steer] of sp.wheels) { const piv = new THREE.Group(), q = spinWheel(r, w, 0, 0, 0, false, sp.tan); piv.position.set(x, y, z); piv.add(q); root.add(piv); wheels.push({ piv, q, steer }); }
+  let turret = null, elev = null, barrel = null;
+  if (sp.turret) { turret = new THREE.Group(); turret.position.set(...sp.turret.at); turret.add(part('hwt_' + type + ac, k => sp.turret.draw(k, ac), true)); elev = new THREE.Group(); if (sp.turret.barrel) { elev.position.set(...sp.turret.elev); barrel = part('hwb_' + type, k => sp.turret.barrel(k), true); elev.add(barrel); turret.add(elev); } rock.add(turret); }
+  const water = !sp.tr && !sp.wheels;
+  const m = { root, turret, elev, kick: 0, vel: 0, st: 0, update(v, dt, steer, time) {
+    m.kick = damp(m.kick, 0, 5, dt); m.st = damp(m.st, steer, 6, dt); if (barrel) barrel.position.z = -0.4 * m.kick; const k = Math.min(1, Math.abs(v.speed) / 12), acc = dt > 0 ? (v.speed - m.vel) / dt : 0; m.vel = v.speed;
+    if (water) { rock.position.y = Math.sin(time * 1.6 + seed) * 0.07; rock.rotation.z = m.st * k * 0.14 + Math.sin(time * 1.1 + seed) * 0.025; rock.rotation.x = Math.sin(time * 1.3 + seed) * 0.02 - k * 0.03 - m.kick * 0.02; }
+    else { const ty = turret ? turret.rotation.y : 0; rock.rotation.x = damp(rock.rotation.x, -m.kick * 0.05 * Math.cos(ty) - clamp1(acc * 0.006), 10, dt); rock.rotation.z = damp(rock.rotation.z, m.kick * 0.05 * Math.sin(ty) + (sp.wheels ? m.st * k * 0.08 : 0), 10, dt); rock.position.y = sp.bounce ? Math.abs(Math.sin(time * 7)) * 0.1 * k : 0; }
+    for (const sd of sides) { const sv = v.speed + sd.s * steer * 2.4; sd.b.material.map.offset.x -= sv * dt / 0.42; for (const q of sd.ws) q.rotation.x += sv * dt / q.userData.r; }
+    for (const wl of wheels) { wl.q.rotation.x += v.speed * dt / wl.q.userData.r; if (wl.steer) wl.piv.rotation.y = -m.st * 0.5; } } };
+  return m;
+}
+export function makeVehicle(type, ac = 0xff8a1f) { const m = BUILD[type] ? BUILD[type]() : generic(type, ac); m.update({ speed: 0 }, 0, 0, 0); return m; }

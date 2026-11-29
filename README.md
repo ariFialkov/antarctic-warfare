@@ -24,7 +24,9 @@ Then open `http://localhost:8080`. To install as an app, host it over HTTPS (any
 | `js/scatter.js` | Wilderness dressing (wrecks, camps, huts, icebergs, road furniture), baked per map sector |
 | `js/kit.js` | Bakes many primitives into single vertex-coloured meshes |
 | `js/animals.js` | Skinned animal models: lofted bodies on skeletons, blended procedural animation, weapon-grip IK |
-| `js/models.js` | Procedural weapons and vehicles |
+| `js/models.js` | Weapons and drivable vehicles with moving parts |
+| `js/hardware.js` | Hull and turret shapes for the remaining vehicles and boats |
+| `weapons-catalog/` | Stand-alone catalog page: every archetype, weapon, vehicle and special with rendered images and stats |
 | `js/game.js` | Renderer, characters, combat, bot AI, vehicles, camera |
 | `js/modes.js` | Open World, Skirmish, Battle Royale and the outcome ("fate") system |
 | `js/ui.js` | Menus, HUD, minimap, save slots (localStorage) |

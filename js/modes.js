@@ -178,7 +178,8 @@ const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 // reached is free and the round carries on; the reward that reaches P summons an attack that cannot be survived,
 // and that death carries the bill.
 export const LIFE_TIERS = [25, 50, 100, 250, 500, 1000], TIER_WEIGHT = [25, 25, 22, 15, 9, 4]; // possible hospital bills and how often each comes up
-export const PAY = { kill: 0.04, battle: 0.3, prop: 0.012, pod: 0.05, wheel: 0.6, machine: 0.15, fish: 0.06 };
+// rewards are fixed coin amounts (fraction × PAY_BASE), the same in every round, so nothing hints at the size of the coming bill
+export const PAY_BASE = 100, PAY = { kill: 0.04, battle: 0.3, prop: 0.012, pod: 0.05, wheel: 0.6, machine: 0.15, fish: 0.06 };
 const VPAY = { waddle: 0.12, buggy: 0.15, skiff: 0.12, manta: 0.2, icecrawler: 0.35, rockhopper: 0.3, gentoo: 0.45, mlrs: 0.5, schooner: 0.3, longboat: 0.3, remora: 0.35, corvette: 0.7, cannon: 0.24, mortar: 0.16, tsunami: 0.6, mantaTrailer: 0.2, trailer: 0.06 }; // trade-in value; wrecking pays half
 const SNIPER = { penguins: 'marksman', seals: 'sniper', orcas: 'echo', walrus: 'floegun' };
 export class OpenWorldMode {
@@ -213,7 +214,7 @@ export class OpenWorldMode {
   }
   earn(frac, label) {
     const r = this.round, g = this.game; if (!r || r.fated || !g.player.alive) return 0;
-    let amt = Math.max(1, Math.round(frac * r.S)); const left = r.P - r.earned, last = amt >= left; if (last) amt = left;
+    let amt = Math.max(1, Math.round(frac * PAY_BASE)); const left = r.P - r.earned, last = amt >= left; if (last) amt = left;
     if (amt > 0) { r.earned += amt; this.wallet.coins += amt; this.profile.stats.banked += amt; g.ui.toast(`+${amt}  ${label}`); audio.coin(); }
     if (last) this.triggerFate(); else this.save();
     return amt;
@@ -272,7 +273,7 @@ export class OpenWorldMode {
   tradeOffer() {
     const g = this.game, p = g.player, v = p.vehicle; if (!v || p.remote || !v.f || !this.rel(v.f, this.faction) || VEHICLES[v.type].fixed) return null;
     const l = g.world.nearestLoc(v.pos.x, v.pos.z, l => l.f === this.faction); if (!l || dist2(l, v.pos) > l.R + (VEHICLES[v.type].water ? 90 : 0)) return null;
-    return { loc: l, amt: Math.max(1, Math.round((VPAY[v.type] || 0.1) * this.round.S)), name: VEHICLES[v.type].name };
+    return { loc: l, amt: Math.max(1, Math.round((VPAY[v.type] || 0.1) * PAY_BASE)), name: VEHICLES[v.type].name };
   }
   onVehicleSpecial(v) { const o = this.tradeOffer(), g = this.game; if (!o) return; g.exitVehicle(g.player); g.scene.remove(v.model.root); g.vehicles.splice(g.vehicles.indexOf(v), 1); this.earn((VPAY[v.type] || 0.1), `${o.name} traded in at ${o.loc.name}`); }
   fishSpot() { const p = this.game.player; if (p.vehicle) return null; for (const s of this.game.world.fishSpots) if (Math.abs(s.x - p.pos.x) < 4.5 && Math.abs(s.z - p.pos.z) < 4.5) return s; return null; }

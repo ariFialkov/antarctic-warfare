@@ -9,12 +9,14 @@ import { FACTIONS, CLASSES, VEHICLES, mulberry32, clamp, lerp, pick } from './da
 import { audio } from './audio.js';
 
 export const BR_TABLE = [[1, 0.05, 8], [2, 0.06, 4], [3, 0.08, 2], [4, 0.07, 1], [5, 0.07, 1]]; // place, probability, payout multiplier
+export const LIFE_TABLE = [[0.28, 0.35], [0.6, 0.25], [1, 0.2], [1.5, 0.1], [2.5, 0.06], [4, 0.03], [8, 0.01]]; // Open World life: earnings as a multiple of the hospital fee, probability (expected 0.948)
 export const SKIRMISH_WIN = 0.475, SKIRMISH_PAY = 2, BR_PLAYERS = 24;
 
 export function rollFate(kind) {
   const seed = crypto.getRandomValues(new Uint32Array(1))[0], r = mulberry32(seed);
   if (kind === 'skirmish') { const win = r() < SKIRMISH_WIN; return { kind, seed, win, mult: win ? SKIRMISH_PAY : 0, endT: 130 + r() * 70, margin: 4 + Math.floor(r() * 12), phase: r() * 6.28 }; }
   if (kind === 'br') { let u = r(), place = 0, mult = 0; for (const [p, pr, m] of BR_TABLE) { if (u < pr) { place = p; mult = m; break; } u -= pr; } if (!place) place = 6 + Math.floor(r() * (BR_PLAYERS - 7)); return { kind, seed, place, mult }; }
+  if (kind === 'life') { let u = r(), mult = LIFE_TABLE[LIFE_TABLE.length - 1][0]; for (const [m, pr] of LIFE_TABLE) { if (u < pr) { mult = m; break; } u -= pr; } return { kind, seed, mult }; }
   const u = r(); return { kind, seed, crash: u < 0.05 ? 0.35 + r() * 0.6 : Math.min(40, 0.95 / (1 - u)) }; // sortie: loot multiplier at which hunters arrive
 }
 
@@ -171,6 +173,13 @@ export class BRMode {
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
 // =====================================================================================
+// Open World economy. Every life is one round: the hospital fee is the stake (S) and the total the player can
+// earn before being taken down (P) is drawn when the life begins. Earnings are paid as they happen, never beyond P;
+// the reward that reaches P summons an attack that cannot be survived, and the fee is charged on death.
+export const LIFE_TIERS = [25, 50, 100, 250, 500, 1000];
+export const PAY = { kill: 0.04, battle: 0.3, prop: 0.012, pod: 0.05, wheel: 0.6, machine: 0.15, fish: 0.06 };
+const VPAY = { waddle: 0.12, buggy: 0.15, skiff: 0.12, manta: 0.2, icecrawler: 0.35, rockhopper: 0.3, gentoo: 0.45, mlrs: 0.5, schooner: 0.3, longboat: 0.3, remora: 0.35, corvette: 0.7, cannon: 0.24, mortar: 0.16, tsunami: 0.6, mantaTrailer: 0.2, trailer: 0.06 }; // trade-in value; wrecking pays half
+const SNIPER = { penguins: 'marksman', seals: 'sniper', orcas: 'echo', walrus: 'floegun' };
 export class OpenWorldMode {
   constructor(o) { Object.assign(this, o); this.kind = 'open'; this.faction = this.profile.faction; this.cls = this.profile.cls; }
   rel(fa, fb) { if (fa === fb) return false; if (fa === 'albatross' || fb === 'albatross') return fa === 'walrus' || fb === 'walrus'; return true; }
@@ -178,78 +187,117 @@ export class OpenWorldMode {
   friendlyLoc(l) { return !this.rel(l.f, this.faction); }
   start() {
     const g = this.game, w = g.world, pr = this.profile;
-    this.t = 0; this.tick = 0; this.spawned = new Set(); this.patrolT = 20; this.battleT = 60; this.saveT = 10; this.sortie = null; this.mission = null; this.battle = null; this.playerEvade = 1.5;
+    this.t = 0; this.tick = 0; this.spawned = new Set(); this.patrolT = 20; this.battleT = 60; this.saveT = 10; this.mission = null; this.battle = null; this.fate = null; this.fishing = null; this.playerEvade = 1.5; pr.fish = pr.fish || 0;
     const home = w.locById[FACTIONS[this.faction].home];
     const s = pr.pos && w.h(pr.pos.x, pr.pos.z) > -5 ? pr.pos : { x: home.board.x, z: home.board.z + 7 };
     g.player = g.spawn({ faction: this.faction, cls: this.cls, team: this.faction, name: pr.name, isPlayer: true, x: s.x, z: s.z });
-    for (const l of w.locs) { // vehicles parked at every settlement
+    for (const l of w.locs) { // vehicles parked at every settlement, owned by its faction
       const r = mulberry32(l.px * 7 + l.py), pt = () => w.landPointNear(l.board.x, l.board.z, 5, 16, r);
-      let p = pt(); g.spawnVehicle('waddle', p.x, p.z, r() * 6.28);
-      if (l.f === 'penguins' && l.size >= 2) { p = pt(); g.spawnVehicle('gentoo', p.x, p.z, r() * 6.28); }
-      if (l.f === 'seals' || l.f === 'orcas') { for (let i = 0; i < 30; i++) { const a = r() * 6.28, d = l.R + 10 + r() * 60, x = l.x + Math.cos(a) * d, z = l.z + Math.sin(a) * d; if (w.h(x, z) < -1.5) { g.spawnVehicle('manta', x, z, a); break; } } }
+      let p = pt(); g.spawnVehicle('waddle', p.x, p.z, r() * 6.28).f = l.f;
+      if (l.f === 'penguins' && l.size >= 2) { p = pt(); g.spawnVehicle('gentoo', p.x, p.z, r() * 6.28).f = l.f; }
+      if (l.f === 'seals' || l.f === 'orcas') { for (let i = 0; i < 30; i++) { const a = r() * 6.28, d = l.R + 10 + r() * 60, x = l.x + Math.cos(a) * d, z = l.z + Math.sin(a) * d; if (w.h(x, z) < -1.5) { g.spawnVehicle('manta', x, z, a).f = l.f; break; } } }
     }
-    g.ui.toast(`Welcome to ${w.nearestLoc(s.x, s.z).name}, ${pr.name}. Find a Mission Board to start a sortie.`);
+    this.round = pr.round;
+    if (this.round && this.round.fated) { const fee = this.round.S; this.settle(); g.ui.toast(`You were taken down while you were away. Hospital fee −${fee}.`); } // closing the game mid-attack does not dodge the bill
+    else if (!this.round) this.newRound();
+    this.newMission(); g.ui.toast(`Welcome to ${w.nearestLoc(s.x, s.z).name}, ${pr.name}. Earn coins any way you like. Stay alive.`);
   }
   dispose() { this.savePos(); }
   savePos() { const p = this.game.player; if (p && p.alive) { this.profile.pos = { x: p.pos.x, z: p.pos.z }; this.save(); } }
+  // ----- the round -----
+  newRound() {
+    const pr = this.profile, can = LIFE_TIERS.filter(t => t <= Math.max(this.wallet.coins, LIFE_TIERS[0])); let S = pr.tier || 100; if (!can.includes(S)) S = can[can.length - 1];
+    const f = rollFate('life'); pr.round = this.round = { S, P: Math.max(1, Math.round(S * f.mult)), earned: 0, fated: false, seed: f.seed }; this.fate = null; this.playerEvade = 1.5; this.save();
+  }
+  earn(frac, label) {
+    const r = this.round, g = this.game; if (!r || r.fated || !g.player.alive) return 0;
+    let amt = Math.max(1, Math.round(frac * r.S)); const left = r.P - r.earned, last = amt >= left; if (last) amt = left;
+    if (amt > 0) { r.earned += amt; this.wallet.coins += amt; this.profile.stats.banked += amt; g.ui.toast(`+${amt}  ${label}`); audio.coin(); }
+    if (last) this.triggerFate(); else this.save();
+    return amt;
+  }
+  triggerFate() {
+    const g = this.game, p = g.player, r = this.round; r.fated = true; this.save(); // persisted first: from here the fee is owed whatever the player does
+    this.mission = null; this.fishing = null; g.beacon.visible = false; this.playerEvade = 1;
+    if (p.vehicle) { const rem = p.remote; g.exitVehicle(p); g.ui.toast(rem ? 'Your echolocation link has been jammed!' : 'Your ride has been disabled!'); }
+    const ef = pick(ENEMY_OF[this.faction]), kind = pick(['assault', 'assault', 'snipers', 'ambush', 'barrage']), F = FACTIONS[ef].name, hs = [], w = g.world;
+    const add = (dist, ang, cls) => { const pt = w.landPointNear(p.pos.x + Math.sin(ang) * dist, p.pos.z + Math.cos(ang) * dist, 0, 8, Math.random, true); let f = ef; if (f === 'orcas' && !w.waterPointNear(pt.x, pt.z, 120)) f = 'walrus'; const c = g.spawn({ faction: f, cls, team: 'hunters', x: pt.x, z: pt.z }); c.ai.forced = p; c.ai.sight = 500; c.ai.rush = true; c.accMul = 0.35; c.resist = 0.15; c.floorHp = 1; c.dmgMul = 0.8; hs.push(c); };
+    const a0 = Math.random() * 6.28;
+    if (kind === 'assault') { for (let i = 0; i < 7; i++) add(62 + Math.random() * 20, a0 + i * 0.9); g.ui.toast(`⚠ ${F} strike team closing in on you!`); }
+    else if (kind === 'snipers') { for (let i = 0; i < 3; i++) add(95 + Math.random() * 25, a0 + i * 2.1, SNIPER[ef]); g.ui.toast(`⚠ ${F} snipers have you ranged!`); }
+    else if (kind === 'ambush') { for (let i = 0; i < 4; i++) add(20 + Math.random() * 8, g.camYaw + Math.PI + (i - 1.5) * 0.5); g.ui.toast(`⚠ Ambush! ${F} raiders are right behind you!`); }
+    else { for (let i = 0; i < 2; i++) add(110, a0 + i * 3, SNIPER[ef]); g.ui.toast(`⚠ ${F} artillery has zeroed your position!`); }
+    this.fate = { t: 0, snipe: 0, shell: 0.4, kind, hunters: hs, sure: kind === 'snipers' ? 3.5 : kind === 'ambush' ? 7 : 9.5 }; audio.lose();
+  }
+  settle() { // the life is over: charge the fee and open the next round
+    const r = this.round, g = this.game; this.wallet.coins -= r.S; this.profile.stats.games++; this.lastLife = { fee: r.S, earned: r.earned };
+    for (const h of this.fate ? this.fate.hunters : []) { h.ai.forced = null; h.ai.passive = true; h.floorHp = 0; h.gone = 5; }
+    this.fate = null; this.mission = null; this.fishing = null; g.beacon.visible = false; this.respawnT = 5.5; this.newRound();
+  }
+  setTier(v) { this.profile.tier = v; this.save(); }
+  sellFish() { const n = this.profile.fish || 0; let sum = 0; for (let i = 0; i < n && !this.round.fated; i++) { sum += this.earn(PAY.fish, 'Fresh fish sold'); this.profile.fish--; } this.save(); return sum; }
   garrison(l) {
     const g = this.game, n = 2 + l.size * 2;
     for (let i = 0; i < n; i++) { const p = g.world.landPointNear(l.x, l.z, 6, l.R * 0.9); const c = g.spawn({ faction: l.f, team: l.f, x: p.x, z: p.z, home: { x: l.x, z: l.z, r: l.R * 0.9 }, tag: l.id }); c.loc = l; }
   }
   squad(faction, x, z, n, home, team) { const out = []; if (faction === 'orcas' && !this.game.world.waterPointNear(x, z, 140)) faction = this.faction === 'seals' ? 'penguins' : 'seals'; for (let i = 0; i < n; i++) { const p = this.game.world.landPointNear(x, z, 0, 8, Math.random, true); const c = this.game.spawn({ faction, team: team || faction, x: p.x, z: p.z, home: home || { x, z, r: 25 } }); out.push(c); } return out; }
-  filterDamage(v, amt, a) { if (v.ai && a && a.ai) return amt * 0.5; if (v.isPlayer && !(this.sortie && this.sortie.bust)) return amt * 0.6; return amt; }
-  vetoDeath(v) {
-    if (!v.isPlayer || !this.sortie || this.sortie.bust) return false;
+  filterDamage(v, amt, a) { if (v.ai && a && a.ai) return amt * 0.5; if (v.isPlayer && !this.fate) return amt * 0.6; return amt; }
+  vetoDeath(v) { // nobody dies before their round has paid out in full
+    if (!v.isPlayer || this.fate) return false;
     v.hp = v.maxHp * 0.4; v.inv = 1.6; this.game.ui.toast('SECOND WIND! Blubber reserves kicked in'); this.game.puff(v.pos.x, v.pos.y + 1, v.pos.z, 12, 0x5cf2a8, 2.5, 0.5); audio.coin(); return true;
   }
-  // ----- sorties (staked runs) -----
-  startSortie(stake, fate) { this.sortie = { stake, fate, mult: 0, bust: null, kills: 0 }; this.newMission(); this.game.ui.toast(`Sortie started. Stake ${stake}. Complete missions, then bank at any friendly board.`); }
-  loot() { return this.sortie ? Math.floor(this.sortie.stake * this.sortie.mult) : 0; }
-  award(r, label) {
-    const s = this.sortie; if (!s || s.bust) return;
-    if (s.mult + r >= s.fate.crash) { this.triggerBust(); return; }
-    s.mult += r; this.game.ui.toast(`${label}  +${Math.round(r * s.stake)} loot (×${s.mult.toFixed(2)})`); audio.coin();
-  }
-  triggerBust() {
-    const g = this.game, p = g.player, s = this.sortie; s.bust = { t: 0, snipe: 0 }; this.mission = null; g.beacon.visible = false;
-    if (p.vehicle) { g.exitVehicle(p); g.ui.toast('Your ride has been disabled!'); }
-    g.ui.toast('⚠ Tusk bounty hunters are after your loot!'); audio.lose();
-    const a = Math.random() * 6.28; s.bust.hunters = [];
-    for (let i = 0; i < 3; i++) { const pt = g.world.landPointNear(p.pos.x + Math.cos(a + i * 2.1) * 70, p.pos.z + Math.sin(a + i * 2.1) * 70, 0, 8, Math.random, true); const c = g.spawn({ faction: 'walrus', team: 'hunters', x: pt.x, z: pt.z, name: 'Bounty Hunter ' + pick(['Odo', 'Bjorn', 'Tusk', 'Gunnar', 'Ivar', 'Sven']) }); c.ai.forced = p; c.ai.sight = 400; c.accMul = 0.35; c.resist = 0.15; c.floorHp = 1; c.dmgMul = 0.7; c.ai.rush = true; s.bust.hunters.push(c); }
-    this.playerEvade = 1;
-  }
-  bank() { const s = this.sortie; if (!s || s.bust) return 0; const v = this.loot(); this.wallet.coins += v; this.profile.stats.banked += v; this.sortie = null; this.mission = null; this.game.beacon.visible = false; this.save(); audio.win(); return v; }
   newMission() {
     const g = this.game, w = g.world, p = g.player.pos, wet = g.player.waterOnly; let r = Math.random(); if (wet && r >= 0.55 && r < 0.8) r = 0.9;
     const far = (f) => { const c = w.locs.filter(l => f(l) && (!wet || l.arch || l.coastal) && dist2(l, p) > 160 && dist2(l, p) < 900); return c.length ? pick(c) : null; };
     let m = null;
-    if (r < 0.3) { const n = 3 + Math.floor(Math.random() * 3); m = { type: 'bounty', n, done: 0, reward: 0.13 * n, text: `Bounty: take down ${n} hostiles` }; }
+    if (r < 0.3) { const n = 3 + Math.floor(Math.random() * 3); m = { type: 'bounty', n, done: 0, reward: 0.1 * n, text: `Bounty: take down ${n} hostiles` }; }
     else if (r < 0.55) { const l = far(l => this.friendlyLoc(l)); if (l) m = { type: 'deliver', loc: l, reward: 0.2 + dist2(l, p) / 1000, text: `Deliver supplies to ${l.name}` }; }
     else if (r < 0.8) { const l = far(l => !this.friendlyLoc(l)); if (l) m = { type: 'raid', loc: l, n: 3, done: 0, reward: 0.5 + dist2(l, p) / 1100, text: `Raid ${l.name}: defeat 3 defenders` }; }
     else { const l = far(() => true); if (l) m = { type: 'recon', loc: l, reward: 0.18 + dist2(l, p) / 1050, text: `Recon the ${l.kind.toLowerCase()} at ${l.name}` }; }
-    this.mission = m || { type: 'bounty', n: 3, done: 0, reward: 0.4, text: 'Bounty: take down 3 hostiles' };
+    this.mission = m || { type: 'bounty', n: 3, done: 0, reward: 0.3, text: 'Bounty: take down 3 hostiles' };
   }
-  completeMission() { const m = this.mission; this.mission = null; this.award(m.reward, 'Mission complete!'); if (this.sortie && !this.sortie.bust) this.newMission(); }
+  completeMission() { const m = this.mission; this.mission = null; this.earn(m.reward, 'Mission complete!'); if (!this.round.fated) this.newMission(); }
   onKill(v, k) {
-    const g = this.game, s = this.sortie;
-    if (v.isPlayer) { this.respawnT = 4; if (s) { g.ui.toast(`Sortie failed. ${this.loot()} loot and your ${s.stake} stake are gone.`); for (const h of s.bust ? s.bust.hunters : []) { h.ai.forced = null; h.ai.passive = true; h.gone = 4; } this.sortie = null; this.mission = null; this.playerEvade = 1.5; g.beacon.visible = false; this.profile.stats.games++; this.save(); } return; }
-    if (k && k.isPlayer) { this.profile.stats.kills++; if (s && !s.bust) { const m = this.mission; s.kills++; this.award(0.04, `${v.name} down`); if (this.sortie && !this.sortie.bust && m && m === this.mission) { if (m.type === 'bounty' && ++m.done >= m.n) this.completeMission(); else if (m.type === 'raid' && v.tag === m.loc.id && ++m.done >= m.n) this.completeMission(); } } }
-    if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('⚔ Battle won! The line holds.'); this.battle = null; this.award(0.3, 'Battle bonus'); }
+    const g = this.game;
+    if (v.isPlayer) { this.settle(); return; }
+    if (k && k.isPlayer && v.team !== 'hunters') { this.profile.stats.kills++; const m = this.mission; this.earn(PAY.kill, `${v.name} down`); if (!this.round.fated && m && m === this.mission) { if (m.type === 'bounty' && ++m.done >= m.n) this.completeMission(); else if (m.type === 'raid' && v.tag === m.loc.id && ++m.done >= m.n) this.completeMission(); } }
+    if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('⚔ Battle won! The line holds.'); this.battle = null; this.earn(PAY.battle, 'Battle bonus'); }
   }
+  // wrecking things that belong to a hostile faction pays
+  onDestroy(kind, f, v) {
+    if (!f || !this.rel(f, this.faction)) return;
+    if (kind === 'vehicle') this.earn((VPAY[v.type] || 0.1) * 0.5, `${VEHICLES[v.type].name} destroyed`); else if (kind === 'prop') this.earn(PAY.prop, 'Enemy supplies wrecked');
+    else if (kind === 'pod') this.earn(PAY.pod, 'Gondola knocked off'); else if (kind === 'wheel') this.earn(PAY.wheel, 'Landmark destroyed: the Ferris wheel!'); else if (kind === 'machine') this.earn(PAY.machine, 'Enemy installation knocked out');
+  }
+  // a stolen hostile vehicle can be traded in at any town of your own faction
+  tradeOffer() {
+    const g = this.game, p = g.player, v = p.vehicle; if (!v || p.remote || !v.f || !this.rel(v.f, this.faction) || VEHICLES[v.type].fixed) return null;
+    const l = g.world.nearestLoc(v.pos.x, v.pos.z, l => l.f === this.faction); if (!l || dist2(l, v.pos) > l.R + (VEHICLES[v.type].water ? 90 : 0)) return null;
+    return { loc: l, amt: Math.max(1, Math.round((VPAY[v.type] || 0.1) * this.round.S)), name: VEHICLES[v.type].name };
+  }
+  onVehicleSpecial(v) { const o = this.tradeOffer(), g = this.game; if (!o) return; g.exitVehicle(g.player); g.scene.remove(v.model.root); g.vehicles.splice(g.vehicles.indexOf(v), 1); this.earn((VPAY[v.type] || 0.1), `${o.name} traded in at ${o.loc.name}`); }
+  fishSpot() { const p = this.game.player; if (p.vehicle) return null; for (const s of this.game.world.fishSpots) if (Math.abs(s.x - p.pos.x) < 4.5 && Math.abs(s.z - p.pos.z) < 4.5) return s; return null; }
   reach() { return this.game.player.waterOnly ? 17 : 6; }
-  onUse() { const g = this.game, p = g.player, l = g.world.nearestLoc(p.pos.x, p.pos.z); if (dist2(l.board, p.pos) < this.reach()) { if (this.friendlyLoc(l)) g.ui.openBoard(this, l); else g.ui.toast("This board belongs to a hostile faction."); } }
+  onUse() {
+    const g = this.game, p = g.player, l = g.world.nearestLoc(p.pos.x, p.pos.z), fs = this.fishSpot();
+    if (fs && !this.fate) { if ((this.profile.fish || 0) >= 8) g.ui.toast('Your pack is full of fish. Sell them at a friendly Mission Board.'); else if (!this.fishing) { this.fishing = { t: 2.5 + Math.random() * 3, x: p.pos.x, z: p.pos.z }; g.ui.toast('Line in the water… hold still.'); } return; }
+    if (dist2(l.board, p.pos) < this.reach()) { if (this.friendlyLoc(l)) g.ui.openBoard(this, l); else g.ui.toast('This board belongs to a hostile faction.'); }
+  }
   update(dt) {
     const g = this.game, w = g.world, p = g.player; this.t += dt;
-    if (!p.alive) { this.respawnT -= dt; if (this.respawnT <= 0) { const l = w.nearestLoc(p.pos.x, p.pos.z, l => this.friendlyLoc(l) && l.f === this.faction) || w.locById[FACTIONS[this.faction].home]; revive(g, p, l.board.x, l.board.z + 7); g.ui.toast(`Recovered at ${l.name}`); } }
-    const s = this.sortie;
-    if (s && s.bust && p.alive) { const b = s.bust; b.t += dt; for (const c of b.hunters) c.dmgMul = 0.7 + b.t * 0.3; if (b.t > 9) { b.snipe -= dt; if (b.snipe <= 0) { b.snipe = 0.6; const k = b.hunters.find(c => c.alive) || null; if (k) { g.eye(k, _v1); g.shoot(_v1, _v2.copy(p.pos).sub(_v1).normalize(), 400, 0, 0, k, 0.05, 0, 0xffffff, 0.15); } g.damage(p, 34 / (k ? k.dmgMul : 1), k, 'snipe'); } } }
+    if (!p.alive) { this.respawnT -= dt; if (this.respawnT <= 0) { const l = w.nearestLoc(p.pos.x, p.pos.z, l => l.f === this.faction) || w.locById[FACTIONS[this.faction].home]; revive(g, p, l.board.x, l.board.z + 7); g.ui.toast(`Patched up at ${l.name}. Hospital fee −${this.lastLife.fee}.`); this.newMission(); } }
+    const f = this.fate;
+    if (f && p.alive) { f.t += dt; for (const c of f.hunters) c.dmgMul = 0.8 + f.t * 0.3;
+      if (f.kind === 'barrage') { f.shell -= dt; if (f.shell <= 0) { f.shell = 1.5; g.callStrike({ x: p.pos.x + p.vel.x * 0.8, y: p.pos.y, z: p.pos.z + p.vel.z * 0.8 }, null, 5, 7, 1.1, 55); } }
+      if (f.t > f.sure) { f.snipe -= dt; if (f.snipe <= 0) { f.snipe = 0.6; const k = f.hunters.find(c => c.alive) || null; if (k) { g.eye(k, _v1); g.shoot(_v1, _v2.copy(p.pos).sub(_v1).normalize(), 400, 0, 0, k, 0.05, 0, 0xffffff, 0.15); audio.shot('sniper', 40); } g.damage(p, 34 / (k ? k.dmgMul : 1), k, 'snipe'); } } }
+    if (this.fishing) { const fi = this.fishing; fi.t -= dt; if (!p.alive || p.vehicle || Math.hypot(p.pos.x - fi.x, p.pos.z - fi.z) > 2.5) { this.fishing = null; g.ui.toast('You reeled in early. Nothing on the line.'); } else if (fi.t <= 0) { this.fishing = null; this.profile.fish = (this.profile.fish || 0) + 1; this.save(); g.ui.toast(`Caught ${pick(['an Antarctic toothfish', 'a silverfish', 'a fat icefish', 'a rockcod'])}! (${this.profile.fish} carried)`); audio.coin(); g.puff(fi.x, p.pos.y + 0.3, fi.z, 5, 0xffffff, 1.5, 0.3); } }
     this.tick -= dt; if (this.tick > 0) return; this.tick = 0.5;
     // settlement garrisons stream in/out around the player
     for (const l of w.locs) { const d = dist2(l, p.pos); if (d < 270 && !this.spawned.has(l.id)) { this.spawned.add(l.id); this.garrison(l); } else if (d > 430 && this.spawned.has(l.id)) { this.spawned.delete(l.id); for (const c of g.chars.filter(c => c.loc === l)) g.remove(c); } }
     for (const c of g.chars.slice()) { if (c.isPlayer || c.loc) continue; if (c.gone != null) { c.gone -= 0.5; if (c.gone <= 0) g.remove(c); } else if (c.team !== 'hunters' && dist2(c.pos, p.pos) > 380) g.remove(c); }
     // roaming patrols to jump (or be jumped by)
     this.patrolT -= 0.5;
-    if (this.patrolT <= 0 && p.alive && g.chars.length < 34) { this.patrolT = 22 + Math.random() * 25; const a = g.camYaw + Math.PI + (Math.random() - 0.5) * 2.4, d = 110 + Math.random() * 50, f = Math.random() < 0.75 ? pick(ENEMY_OF[this.faction]) : 'albatross'; this.squad(f, p.pos.x + Math.sin(a) * d, p.pos.z + Math.cos(a) * d, 2 + Math.floor(Math.random() * 2), { x: p.pos.x, z: p.pos.z, r: 60 }); }
+    if (this.patrolT <= 0 && p.alive && g.chars.length < 34) { this.patrolT = 22 + Math.random() * 25; const a = g.camYaw + Math.PI + (Math.random() - 0.5) * 2.4, d = 110 + Math.random() * 50, fc = Math.random() < 0.75 ? pick(ENEMY_OF[this.faction]) : 'albatross'; this.squad(fc, p.pos.x + Math.sin(a) * d, p.pos.z + Math.cos(a) * d, 2 + Math.floor(Math.random() * 2), { x: p.pos.x, z: p.pos.z, r: 60 }); }
     this.battleT -= 0.5;
     if (this.battleT <= 0 && p.alive && !this.battle && g.chars.length < 30) { this.battleT = 100 + Math.random() * 70; const a = Math.random() * 6.28, bx = p.pos.x + Math.sin(a) * 130, bz = p.pos.z + Math.cos(a) * 130, ef = pick(ENEMY_OF[this.faction]); const home = { x: bx, z: bz, r: 22 }; this.squad(this.faction, bx - 14, bz, 4, home); this.battle = { x: bx, z: bz, foes: this.squad(ef, bx + 14, bz, 5, home) }; g.ui.toast(`⚔ ${FACTIONS[ef].name} are attacking near ${w.nearestLoc(bx, bz).name}! Your faction needs you.`); }
     if (this.battle && dist2(this.battle, p.pos) > 420) this.battle = null;
@@ -258,11 +306,13 @@ export class OpenWorldMode {
     this.saveT -= 0.5; if (this.saveT <= 0) { this.saveT = 10; this.savePos(); }
   }
   hud() {
-    const g = this.game, p = g.player, s = this.sortie, m = this.mission, l = g.world.nearestLoc(p.pos.x, p.pos.z); let prompt = null;
-    if (p.alive) { if (p.vehicle) prompt = g.hitchTarget(p.vehicle) ? 'Hitch trailer' : p.remote ? 'Unlink' : 'Exit vehicle'; else if (g.nearVehicle(p)) prompt = p.waterOnly ? 'Link: ' + VEHICLES[g.nearVehicle(p).type].name : VEHICLES_FIXED(g.nearVehicle(p)) ? 'Man the gun' : 'Drive'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board'; }
-    return { top: s ? `<span>💰 Loot ${this.loot()}</span><span>×${s.mult.toFixed(2)}</span><span>Stake ${s.stake}</span>` : `<span>Free roam</span><span>${dist2(l, p.pos) < l.R * 1.6 ? l.name : 'The Ice'}</span>`,
-      objective: s ? (s.bust ? '⚠ Bounty hunters inbound. Survive!' : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '') : 'Explore, or start a sortie at a friendly Mission Board',
-      dead: !p.alive ? `Recovering in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt, prompt2: p.alive && p.vehicle && p.vehicle.towing ? (g.towAction(p.vehicle).kind === 'release' ? 'Release Manta into the water' : 'Unhitch trailer') : null };
+    const g = this.game, p = g.player, r = this.round, m = this.mission, l = g.world.nearestLoc(p.pos.x, p.pos.z), nv = p.alive && !p.vehicle ? g.nearVehicle(p) : null; let prompt = null, prompt2 = null;
+    if (p.alive) { if (p.vehicle) prompt = g.hitchTarget(p.vehicle) ? 'Hitch trailer' : p.remote ? 'Unlink' : 'Exit vehicle'; else if (nv) prompt = p.waterOnly ? 'Link: ' + VEHICLES[nv.type].name : VEHICLES[nv.type].fixed ? 'Man the gun' : nv.f && this.rel(nv.f, this.faction) ? 'Steal ' + VEHICLES[nv.type].name : 'Drive'; else if (this.fishSpot() && !this.fate) prompt = this.fishing ? null : 'Fish'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board';
+      if (p.vehicle && p.vehicle.towing) prompt2 = g.towAction(p.vehicle).kind === 'release' ? 'Release Manta into the water' : 'Unhitch trailer'; else { const o = this.tradeOffer(); if (o) prompt2 = `Trade in ${o.name} (+${o.amt})`; } }
+    const stolen = p.vehicle && p.vehicle.f && this.rel(p.vehicle.f, this.faction) && !p.remote;
+    return { top: `<span>💰 +${r.earned} this life</span><span>🏥 fee ${r.S}</span>${this.profile.fish ? `<span>🐟 ${this.profile.fish}</span>` : ''}`,
+      objective: this.fate ? '⚠ You are being hunted. There is nowhere to run.' : this.fishing ? 'Fishing… hold still' : stolen ? `Stolen ${VEHICLES[p.vehicle.type].name}: drive it to one of your faction's towns to trade it in` : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '',
+      dead: !p.alive ? `WASTED · Hospital fee −${this.lastLife ? this.lastLife.fee : 0} · back in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt, prompt2, locked: !!this.fate && p.alive };
   }
   markers() { const out = []; if (this.mission && this.mission.loc) out.push({ x: this.mission.loc.x, z: this.mission.loc.z, col: '#ffd23a' }); if (this.battle) out.push({ x: this.battle.x, z: this.battle.z, col: '#ff4a4a' }); return out; }
 }

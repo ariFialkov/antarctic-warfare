@@ -240,7 +240,7 @@ export function buildLocation(loc, world) {
   const A = loc.arch, dry = (x, z, rad) => { for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (world.h(loc.x + x + ox * (rad + 1.5), loc.z + z + oz * (rad + 1.5)) < 1.3) return false; return true; };
   const spot = (rad, tries = 30) => { if (A) tries *= 3; for (let i = 0; i < tries; i++) { const a = r() * 6.283, lo = A ? 4 : reserve + rad, hi = R - 3 - rad * 0.6; if (hi <= lo) return null; const d = lo + r() * (hi - lo), x = Math.cos(a) * d, z = Math.sin(a) * d; if (placed.every(p => Math.hypot(p.x - x, p.z - z) > p.r + rad) && (!A || dry(x, z, rad))) { placed.push({ x, z, r: rad }); return { x, z, d, a: Math.atan2(-x, -z) + (r() - 0.5) * 0.6 }; } } return null; };
   loc.vehicles = [];
-  const park = (type, lx, lz, yaw) => loc.vehicles.push({ type, x: loc.x + lx, z: loc.z + lz, yaw, ac });
+  const park = (type, lx, lz, yaw) => loc.vehicles.push({ type, x: loc.x + lx, z: loc.z + lz, yaw, ac, f });
   const prop = (name, x, z, a) => { if (DRIVE[name]) return park(name, x, z, a); if (!TOUGH[name]) kd.meta = { hp: PHP[name] || 45, r: 1.6 }; kd.at(x, 0, z, a, () => P[name](kd, r, ac)); };
   // plaza under the landmark, ringed with lamps and bunting
   if (!ship) {

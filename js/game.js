@@ -11,7 +11,7 @@ const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _c = V(), _n = V(), _d = new THREE.Object3D(), _col = new THREE.Color(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const angDiff = (a, b) => { let d = (a - b) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; return d; };
 const CLIMB = 0.95, BODY = { seals: 1.3, walrus: 1.4, orcas: 2.1 }; // steepest walkable grade; body scale per faction
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), _pv = new THREE.Vector3();
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), _pv = new THREE.Vector3(), BURNT = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x565b66 });
 const PREF = { melee: 0, shotgun: 11, flame: 9, auto: 26, semi: 32, sniper: 75, launcher: 38 };
 const VEH = VEHICLES;
 
@@ -44,7 +44,7 @@ export class Game {
     if (this.fx) this.fx.reset();
     this.chars = []; this.vehicles = []; this.projs = []; this.ghosts = []; this.puffs = []; this.strikes = []; this.player = null; this.zoneMesh.visible = false; this.beacon.visible = false; this.ring.visible = false;
   }
-  start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; for (const l of this.world.locs) for (const pv of l.vehicles) { let x = pv.x, z = pv.z; if (VEH[pv.type].water && this.world.h(x, z) > -1.4) { const wp = this.world.waterPointNear(x, z, 120); if (!wp) continue; x = wp.x; z = wp.z; } this.spawnVehicle(pv.type, x, z, pv.yaw, pv.ac); } mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
+  start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; for (const l of this.world.locs) for (const pv of l.vehicles) { let x = pv.x, z = pv.z; if (VEH[pv.type].water && this.world.h(x, z) > -1.4) { const wp = this.world.waterPointNear(x, z, 120); if (!wp) continue; x = wp.x; z = wp.z; } this.spawnVehicle(pv.type, x, z, pv.yaw, pv.ac).f = pv.f; } mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
   stop() { if (this.mode && this.mode.dispose) this.mode.dispose(); this.clear(); this.mode = null; this.input.setEnabled(false); this.ui.showHud(false); }
   hostile(a, b) { if (a === b) return false; return this.mode && this.mode.hostile ? this.mode.hostile(a, b) : a.team !== b.team; }
 
@@ -145,7 +145,8 @@ export class Game {
     this.mode.onKill && this.mode.onKill(victim, killer, how);
   }
   explode(pos, radius, dmg, owner) {
-    this.fx.blast(pos, radius, dmg);
+    this.fx.lastOwner = owner; this.fx.blast(pos, radius, dmg);
+    for (const v of this.vehicles) { if (v.dead || !v.model.root.visible || (owner && owner.vehicle === v)) continue; const d = Math.hypot(v.pos.x - pos.x, v.pos.z - pos.z) - VEH[v.type].r; if (d < radius && Math.abs(v.pos.y - pos.y) < radius + 3) this.hitVehicle(v, dmg * (1 - 0.6 * clamp(d / radius, 0, 1)), owner); }
     const pd = this.player ? pos.distanceTo(this.player.pos) : 999; audio.explode(pd); if (pd < 40) this.shake = Math.max(this.shake, 0.7 * (1 - pd / 40));
     this.puff(pos.x, pos.y + 0.5, pos.z, 18, 0xffffff, radius * 1.1, radius * 0.5); this.puff(pos.x, pos.y + 0.6, pos.z, 6, 0xbfe6ff, radius * 0.6, radius * 0.7);
     for (const o of this.chars) { if (!o.alive) continue; if (owner && o !== owner && !this.hostile(owner, o)) continue; const d = o.pos.distanceTo(pos); if (d < radius + o.r) this.damage(o, dmg * (1 - 0.65 * clamp(d / radius, 0, 1)) * (o === owner ? 0.35 : 1), owner, 'blast'); }
@@ -220,14 +221,14 @@ export class Game {
   }
 
   // ---------- vehicles ----------
-  spawnVehicle(type, x, z, yaw = 0, ac) { const model = makeVehicle(type, ac), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0, cd2: 0, shots: 0, towing: null, towedBy: null }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
+  spawnVehicle(type, x, z, yaw = 0, ac) { const model = makeVehicle(type, ac), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0, cd2: 0, shots: 0, towing: null, towedBy: null, hp: Math.round(120 + (1 - VEH[type].resist) * 700), f: null, dead: false }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
   placeVehicle(v) {
     const w = this.world, s = VEH[v.type], x = v.pos.x, z = v.pos.z; v.pos.y = s.water ? Math.max(w.h(x, z), s.float || 0) : w.ground(x, z) + 0.06; // a little clearance so treads and skis never share a plane with the snow
     const e = Math.max(1.2, s.r * 0.8); _n.set(w.h(x - e, z) - w.h(x + e, z), 2 * e, w.h(x, z - e) - w.h(x, z + e)).normalize(); if (s.water || v.pos.y <= -0.3) _n.set(0, 1, 0);
     _q.setFromAxisAngle(UP, v.yaw); _q2.setFromUnitVectors(UP, _n); v.model.root.quaternion.copy(_q2).multiply(_q); v.model.root.position.copy(v.pos);
   }
   // orcas cannot climb aboard: they link to their own faction's unmanned hardware from the water nearby
-  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open') return null; let best = null, bd = 1e9; for (const v of this.vehicles) { const s = VEH[v.type]; if (v.driver || s.tow || v.towedBy || v.slide || (p.waterOnly && s.f !== 'orcas')) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - s.r, reach = p.waterOnly ? (s.fixed ? 48 : 22) : 3.2; if (d < reach && d < bd) { bd = d; best = v; } } return best; }
+  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open') return null; let best = null, bd = 1e9; for (const v of this.vehicles) { const s = VEH[v.type]; if (v.driver || v.dead || s.tow || v.towedBy || v.slide || (p.waterOnly && s.f !== 'orcas')) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - s.r, reach = p.waterOnly ? (s.fixed ? 48 : 22) : 3.2; if (d < reach && d < bd) { bd = d; best = v; } } return best; }
   hitchTarget(v) { if (v.towing || (v.type !== 'waddle' && v.type !== 'buggy')) return null; return this.vehicles.find(t => VEH[t.type].tow && !t.towedBy && Math.hypot(t.pos.x - v.pos.x, t.pos.z - v.pos.z) < 7.5) || null; }
   // what the tow key would do right now: slide the Manta off if water is close, otherwise drop the trailer
   towAction(v) { const t = v.towing; if (!t) return null; if (t.type === 'mantaTrailer') { const wp = this.world.waterPointNear(t.pos.x, t.pos.z, 28, -1.0, 4); if (wp) return { kind: 'release', wp }; } return { kind: 'unhitch' }; }
@@ -237,6 +238,17 @@ export class Game {
     // the trailer stays hitched and empties; the Manta slides off the back into the water
     this.scene.remove(t.model.root); t.type = 'trailer'; t.model = makeVehicle('trailer'); this.scene.add(t.model.root); this.placeVehicle(t);
     const m = this.spawnVehicle('manta', t.pos.x, t.pos.z, t.yaw); m.slide = { x0: t.pos.x, z0: t.pos.z, y0: t.pos.y + 0.75, x1: act.wp.x, z1: act.wp.z, t: 0 }; m.model.root.position.y = m.slide.y0; this.ui.toast('Manta released!'); audio.coin();
+  }
+  // vehicles take damage and can be wrecked: burnt out, slumped, and useless
+  hitVehicle(v, dmg, by) { if (v.dead || dmg <= 0) return; v.hp -= dmg; if (v.hp <= 0) this.wreckVehicle(v, by); }
+  wreckVehicle(v, by) {
+    v.dead = true; if (v.driver) { const d = v.driver; this.exitVehicle(d); if (d.isPlayer) this.ui.toast('Your vehicle has been destroyed!'); }
+    if (v.towing) { v.towing.towedBy = null; v.towing = null; } if (v.towedBy) { v.towedBy.towing = null; v.towedBy = null; }
+    v.model.root.traverse(o => { if (!o.isMesh || o.material === this.fx.decalMat || o.material === this.fx.scorchMat) return; if (o.material.map) o.material.color.set(0x4a4f5a); else o.material = BURNT; });
+    v.model.root.rotateZ(0.1 + Math.random() * 0.1); v.model.root.rotateX((Math.random() - 0.5) * 0.12); v.model.root.position.y -= VEH[v.type].water ? 0.5 : 0.12;
+    _pv.set(v.pos.x, v.pos.y + 1.2, v.pos.z); const pd = this.player ? _pv.distanceTo(this.player.pos) : 999; audio.explode(pd); if (pd < 40) this.shake = Math.max(this.shake, 0.6);
+    this.puff(_pv.x, _pv.y, _pv.z, 20, 0xffffff, 6, 0.9); this.fx.debris(_pv, UP, 14, 0x38404f, 9, 0.3); this.fx.debris(_pv, UP, 8, FACTIONS[v.f] ? FACTIONS[v.f].color : 0x8a96a8, 8, 0.22);
+    if (by && by.isPlayer && this.mode.onDestroy) this.mode.onDestroy('vehicle', v.f, v);
   }
   enterVehicle(c, v) { c.vehicle = v; v.driver = c; c.vel.set(0, 0, 0); c.remote = !!c.waterOnly; if (c.isPlayer) { if (c.remote) this.ui.toast(`Echolocation link: ${VEH[v.type].name}`); if (VEH[v.type].gun2) this.ui.toast('Right mouse / aim button fires the bow machine guns'); } }
   exitVehicle(c) { const v = c.vehicle; if (!v) return; v.driver = null; v.speed = 0; c.vehicle = null; if (c.remote) { c.remote = false; return; } const ex = VEH[v.type].r + 1.4; c.pos.x += Math.cos(v.yaw) * ex; c.pos.z -= Math.sin(v.yaw) * ex; c.pos.y = this.world.ground(c.pos.x, c.pos.z); c.model.root.visible = true; }
@@ -285,7 +297,7 @@ export class Game {
           if (G.spread) _c.set(_c.x + (Math.random() - 0.5) * G.spread, _c.y + (Math.random() - 0.5) * G.spread, _c.z + (Math.random() - 0.5) * G.spread).normalize();
           this.shoot(_b, _c, G.speed, G.g, G.dmg, p, 5, G.blast, 0xffffff, G.size); this.puff(_b.x, _b.y, _b.z, G.dmg > 60 ? 9 : 3, 0xffffff, 2.5, 0.5); audio.shot(G.dmg > 60 ? 'launcher' : 'sniper', 0); this.shake = Math.max(this.shake, G.dmg > 60 ? 0.4 : 0.12);
         }
-        if (inp.take('special') && v.towing) this.tow(v);
+        if (inp.take('special')) { if (v.towing) this.tow(v); else if (this.mode.onVehicleSpecial) this.mode.onVehicleSpecial(v); }
         if (inp.take('use')) { const ht = this.hitchTarget(v); if (ht) { v.towing = ht; ht.towedBy = v; this.ui.toast('Trailer hitched. Tow the Manta to the water to launch it.'); } else this.exitVehicle(p); }
       } else {
         const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
@@ -374,7 +386,7 @@ export class Game {
         _pv.set(ox, oy, oz);
         for (const sp of w.specials) { const dx = sp.c.x - p.x, dz = sp.c.z - p.z; if (dx * dx + dz * dz < sp.reach * sp.reach && sp.test(_pv, p, pr, this.fx, this)) { done = true; break; } }
         if (!done && !pr.flame) for (const v of this.vehicles) { if (!v.model.root.visible || (pr.owner && pr.owner.vehicle === v)) continue; const vd = VEH[v.type], vr = vd.r * 0.85, dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (dx * dx + dz * dz < vr * vr && p.y > v.pos.y - 0.4 && p.y < v.pos.y + Math.min(4.5, (vd.camH || 2.6) * 0.8)) { this.fx.impactVehicle(v, p, _pv, pr); done = true; break; } }
-        if (!done) { const wc = w.blocker(p.x, p.y, p.z) || w.blocker(ox + sx * 0.5, oy + sy * 0.5, oz + sz * 0.5); if (wc) { done = true; this.fx.impactWorld(p, _pv, pr, wc === 1 ? null : wc); } else if (p.y < -0.3) done = true; }
+        if (!done) { const wc = w.blocker(p.x, p.y, p.z) || w.blocker(ox + sx * 0.5, oy + sy * 0.5, oz + sz * 0.5); if (wc) { done = true; this.fx.lastOwner = pr.owner; this.fx.impactWorld(p, _pv, pr, wc === 1 ? null : wc); } else if (p.y < -0.3) done = true; }
       }
       if (hit || done) {
         if (pr.blast) this.explode(p, pr.blast, pr.dmg, pr.owner); else { if (hit) this.damage(hit, pr.dmg, pr.owner); if (!pr.flame || hit) this.puff(p.x, p.y, p.z, pr.flame ? 1 : 4, pr.col, 1.5, 0.3); }

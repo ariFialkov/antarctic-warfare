@@ -70,6 +70,7 @@ export function buildScatter(world, quality) {
   const nrm = new THREE.Vector3();
   const put = (type, x, z, a = r() * 6.283, s = 1) => {
     const k = kitAt(x, z), draw = () => PROPS[type](k, r, s); if (FLOAT[type]) return k.at(x, 0, z, a, draw);
+    if (type === 'fishhole') world.fishSpots.push({ x, z });
     if (SHP[type]) k.meta = { hp: SHP[type], r: Math.max(1.2, LIE[type] > 2 ? LIE[type] * 0.6 : FOOT[type] || 1.5) };
     const h = world.h(x, z);
     if (LIE[type]) { const R = Math.max(0.8, LIE[type] * (LIE[type] < 2 ? s : 1)); nrm.set(world.h(x - R, z) - world.h(x + R, z), 2 * R, world.h(x, z - R) - world.h(x, z + R)).normalize(); if (nrm.y < 0.8) nrm.set(nrm.x, 0.8, nrm.z).normalize();

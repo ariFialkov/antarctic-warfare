@@ -40,6 +40,6 @@ Every staked round has its result drawn before play starts by `rollFate()` in `j
 
 - **Skirmish**: win/lose is drawn (47.5% win, pays 2x). Bot accuracy/damage, reinforcements and fire missions keep the ticket race on a scripted curve.
 - **Battle Royale**: final placement is drawn from a pay table. Eliminations run on a schedule; when the lobby reaches the drawn placement, hunters finish the player.
-- **Open World sortie**: a hidden loot multiplier is drawn (crash-style, ~95% return). Reaching it summons bounty hunters; banking before then keeps the loot.
+- **Open World life**: each life is a round. The hospital fee charged on death is the stake, and the total the player can earn before being taken down is drawn when the life begins (`LIFE_TABLE`, ~95% return). Earnings are paid as they happen and never exceed that total; the reward that reaches it summons an unsurvivable attack. The round is saved in the slot, so closing the game mid-attack still settles the fee on return.
 
 Opponents and teammates are bots. Odds and pay tables are constants at the top of `js/modes.js` and are shown to players under "How it works" in the menu. Coins are play money stored in the browser.

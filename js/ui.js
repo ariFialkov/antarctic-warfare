@@ -1,7 +1,7 @@
 // Menus, HUD, minimap, save data.
 import * as THREE from '../vendor/three.module.min.js';
 import { FACTIONS, CLASSES, WEAPONS, SPECIALS, VEHICLES, CODEX, clamp } from './data.js';
-import { SkirmishMode, BRMode, OpenWorldMode, rollFate, BR_TABLE, BR_PLAYERS, SKIRMISH_WIN, SKIRMISH_PAY } from './modes.js';
+import { SkirmishMode, BRMode, OpenWorldMode, rollFate, BR_TABLE, BR_PLAYERS, SKIRMISH_WIN, SKIRMISH_PAY, LIFE_TIERS, LIFE_TABLE } from './modes.js';
 import { X0, Z0, CELL, NX, NZ } from './world.js';
 import { audio } from './audio.js';
 
@@ -66,7 +66,7 @@ export class UI {
   }
   act_relief() { if (this.p.coins < 25) { this.p.coins += 500; store.save(); audio.coin(); } this.showMenu(); }
   act_fs() { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); }
-  act_menu() { if (this.game.mode) this.game.stop(); this.game.paused = false; this.showMenu(); }
+  act_menu() { const m = this.game.mode; if (m && m.kind === 'open' && m.hud().locked) { this.act_resume(); this.toast("You can't slip away while you're being hunted."); return; } if (m) this.game.stop(); this.game.paused = false; this.showMenu(); }
   act_open() { this.showSlots(); }
   act_setup(d) { const p = this.p; this.setup = { kind: d.k, faction: p.faction, cls: p.cls, stake: Math.min(100, STAKES.filter(s => s <= p.coins).pop() || 25), lobby: 'all' }; this.showSetup(); }
   showSetup() {
@@ -101,7 +101,7 @@ export class UI {
   act_resume() { this.overlay = null; this.game.paused = false; this.html(''); this.game.input.setEnabled(true); }
   pause() {
     if (this.overlay) { if (this.overlay !== 'result') this.act_resume(); return; } const m = this.game.mode;
-    this.open('pause', `<div class="overlay"><div class="card" style="width:min(380px,100%)"><h2>Paused</h2><p class="muted">${m.kind === 'open' ? 'Progress is saved automatically.' : 'The match is live. Leaving now forfeits your stake.'}</p><div class="gap"></div><div style="display:grid;gap:10px"><button class="btn orange" data-act="resume">Resume</button><button class="btn ghost" data-act="settings">Settings</button><button class="btn ghost" data-act="controls">Controls</button><button class="btn red" data-act="menu">${m.kind === 'open' ? 'Save & quit' : 'Forfeit & quit'}</button></div></div></div>`, m.kind === 'open');
+    this.open('pause', `<div class="overlay"><div class="card" style="width:min(380px,100%)"><h2>Paused</h2><p class="muted">${m.kind === 'open' ? 'Progress is saved automatically.' : 'The match is live. Leaving now forfeits your stake.'}</p><div class="gap"></div><div style="display:grid;gap:10px"><button class="btn orange" data-act="resume">Resume</button><button class="btn ghost" data-act="settings">Settings</button><button class="btn ghost" data-act="controls">Controls</button><button class="btn red" data-act="menu" ${m.kind === 'open' && m.hud().locked ? 'disabled' : ''}>${m.kind === 'open' ? (m.hud().locked ? "Can't leave: under attack" : 'Save & quit') : 'Forfeit & quit'}</button></div></div></div>`, m.kind === 'open');
   }
   act_controls() { this.html(`<div class="overlay"><div class="card"><h2>Controls</h2><table class="table"><tr><td>Move / Sprint (penguins belly-slide)</td><td>WASD / Shift</td></tr><tr><td>Aim / Fire / Zoom</td><td>Mouse / LMB / RMB</td></tr><tr><td>Jump</td><td>Space</td></tr><tr><td>Swap weapon</td><td>1 · 2 · wheel</td></tr><tr><td>Reload</td><td>R</td></tr><tr><td>Special ability</td><td>Q</td></tr><tr><td>Interact / vehicles / boards</td><td>E</td></tr><tr><td>Map</td><td>M</td></tr><tr><td>Touch</td><td>Left stick moves, drag right side to aim, push stick far to sprint</td></tr></table><div class="gap"></div><button class="btn" data-act="${this.game.mode ? 'resume' : 'menu'}">OK</button></div></div>`); }
   toggleMap() {
@@ -115,13 +115,17 @@ export class UI {
     const p = g.player.pos; c.fillStyle = '#ff3a4a'; c.strokeStyle = '#fff'; c.beginPath(); c.arc(X(p.x), Z(p.z), 7, 0, 6.3); c.fill(); c.stroke();
   }
   openBoard(mode, loc) {
-    const p = this.p, s = mode.sortie;
-    const body = s ? `<p>Current loot: <b class="coin">${mode.loot()}</b> (×${s.mult.toFixed(2)} of your ${s.stake} stake).</p><p class="muted">Bank now to keep it, or keep running missions for more. If you are taken down before banking, the loot and stake are lost.</p><div class="row"><button class="btn ghost" data-act="resume">Keep going</button><span class="grow"></span><button class="btn orange big" data-act="bank" ${mode.loot() > 0 ? '' : 'disabled'}>Bank loot</button></div>`
-      : `<p>Start a <b>sortie</b>: put up a stake, then earn loot from missions, takedowns and battles. Bank it at any friendly board.</p><p class="muted">Balance <span class="coin">${p.coins}</span></p><div class="tabs">${STAKES.map(v => `<button class="btn ${v > p.coins ? 'ghost' : 'orange'}" data-act="sortie" data-v="${v}" ${v > p.coins ? 'disabled' : ''}><span class="coin">${v}</span></button>`).join('')}</div><button class="btn ghost" data-act="resume">Not now</button>`;
-    this.boardMode = mode; this.open('board', `<div class="overlay"><div class="card"><h2>📋 ${esc(loc.name)} Mission Board</h2><p class="muted">${loc.kind} · ${FACTIONS[loc.f].name}</p>${body}</div></div>`, true);
+    const p = this.p, r = mode.round, fish = mode.profile.fish || 0, tier = mode.profile.tier || r.S;
+    this.boardMode = mode; this.boardLoc = loc;
+    this.open('board', `<div class="overlay"><div class="card"><h2>📋 ${esc(loc.name)} Mission Board</h2><p class="muted">${loc.kind} · ${FACTIONS[loc.f].name} · Balance <span class="coin">${p.coins}</span></p>
+      <p>Earned this life: <b class="coin">${r.earned}</b>. If you go down, the field hospital bills you <b>${r.S}</b> coins.</p>
+      <h3 style="margin-top:12px">Contract tier <span class="muted">(from your next life)</span></h3><p class="muted">Higher tiers pay more for everything you do, and the hospital charges more when you fall.</p>
+      <div class="tabs">${LIFE_TIERS.map(v => `<button class="opt ${v === tier ? 'on' : ''}" data-act="tier" data-v="${v}" ${v > Math.max(p.coins, LIFE_TIERS[0]) ? 'disabled style="opacity:.4"' : ''}><b>${v}</b></button>`).join('')}</div>
+      <h3>Ways to earn</h3><p class="muted">Take down hostiles, win battles, finish missions, wreck enemy vehicles, guns, supplies and landmarks, steal enemy vehicles and trade them in at one of your towns, and sell fish here.</p>
+      <div class="row"><button class="btn ghost" data-act="resume">Back to it</button><span class="grow"></span><button class="btn orange" data-act="sellfish" ${fish ? '' : 'disabled'}>🐟 Sell ${fish} fish</button></div></div></div>`, true);
   }
-  act_sortie(d) { const v = +d.v, p = this.p; if (v > p.coins) return; p.coins -= v; store.save(); this.boardMode.startSortie(v, rollFate('sortie')); this.act_resume(); }
-  act_bank() { const v = this.boardMode.bank(); this.act_resume(); this.toast(`Banked ${v} coins! Balance ${this.p.coins}`); }
+  act_tier(d) { this.boardMode.setTier(+d.v); this.openBoard(this.boardMode, this.boardLoc); }
+  act_sellfish() { const v = this.boardMode.sellFish(); this.act_resume(); if (v) this.toast(`Sold your catch for ${v} coins`); }
   act_codex(d) {
     const f = (d && d.f) || 'penguins';
     this.html(`<div class="overlay"><div class="card wide codex"><div class="row"><h2 class="grow">📖 Armoury</h2><button class="btn sm" data-act="menu">Close</button></div><div class="tabs">${Object.keys(FACTIONS).map(k => `<button class="opt ${k === f ? 'on' : ''}" style="--sel:${FACTIONS[k].css}" data-act="codex" data-f="${k}"><b>${EMOJI[k]} ${FACTIONS[k].name}</b></button>`).join('')}</div><p><b>${FACTIONS[f].tag}.</b> ${FACTIONS[f].blurb}</p>
@@ -139,7 +143,7 @@ export class UI {
   act_inv() { const s = store.data.settings; s.invertY = !s.invertY; store.save(); this.act_settings(); }
   act_info() {
     this.html(`<div class="overlay"><div class="card"><h2>ℹ How it works</h2><p>Antarctic Warfare is an action game wrapped around a <b>game of chance</b>. Coins are play money with no cash value.</p><p>The result of every staked round is drawn at random <b>before</b> the round starts. Your play changes how the battle looks and feels, not who wins. Other "players" are simulated.</p>
-      <table class="table"><tr><td>Skirmish: chance of victory</td><td>${(SKIRMISH_WIN * 100).toFixed(1)}% · pays ${SKIRMISH_PAY}×</td></tr>${BR_TABLE.map(([p, pr, m]) => `<tr><td>Battle Royale: finish #${p}</td><td>${(pr * 100).toFixed(0)}% · pays ${m}×</td></tr>`).join('')}<tr><td>Open World sortie</td><td>Hunters arrive at a hidden loot multiplier. Bank before they do. ~95% return.</td></tr></table>
+      <table class="table"><tr><td>Skirmish: chance of victory</td><td>${(SKIRMISH_WIN * 100).toFixed(1)}% · pays ${SKIRMISH_PAY}×</td></tr>${BR_TABLE.map(([p, pr, m]) => `<tr><td>Battle Royale: finish #${p}</td><td>${(pr * 100).toFixed(0)}% · pays ${m}×</td></tr>`).join('')}<tr><td>Open World: each life</td><td>The hospital fee is the stake. The total you can earn before enemies take you down is drawn when the life starts: ${LIFE_TABLE.map(([m, pr]) => `${m}× (${Math.round(pr * 100)}%)`).join(', ')}. About 95% return. You cannot be killed before that total is reached, and you cannot leave once the final attack begins.</td></tr></table>
       <div class="gap"></div><button class="btn" data-act="menu">Got it</button></div></div>`);
   }
 

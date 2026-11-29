@@ -76,7 +76,7 @@ function polyInfo(poly, px, py) {
 
 export class World {
   constructor(scene, quality) {
-    this.scene = scene; this.quality = quality; this.time = 0; this.colGrid = new Map(); this.breakGrid = new Map(); this.specials = [];
+    this.scene = scene; this.quality = quality; this.time = 0; this.colGrid = new Map(); this.breakGrid = new Map(); this.specials = []; this.fishSpots = [];
     const n = NX * NZ; this.H = new Float32Array(n); this.kind = new Uint8Array(n); this.coast = new Float32Array(n); this.aux = new Float32Array(n);
     this.locs = LOCATIONS.map(l => { const [x, z] = toWorld(l.px, l.py); return { ...l, x, z, R: 45 + 22 * l.size }; });
     // seals spread out; orca towns are canal archipelagos that may merge with neighbouring orca towns
@@ -86,7 +86,7 @@ export class World {
     const r = mulberry32(4242); this.nunataks = [];
     for (let i = 0; i < 400 && this.nunataks.length < 46; i++) { const px = 140 + r() * 1080, py = 90 + r() * 900, [inL, d] = polyInfo(COAST, px, py); if (inL && d * SCALE > 170 && this.locs.every(l => Math.hypot(l.px - px, l.py - py) * SCALE > 150)) this.nunataks.push({ px, py, r: 35 + r() * 60, h: 26 + r() * r() * 75 }); }
     this.genHeights(); this.buildRoads(); this.buildTerrain(); this.buildSkyWater();
-    this.locMeshes = this.locs.map(l => { const m = buildLocation(l, this); scene.add(m.major, m.detail); for (const sp of m.spinners) { scene.add(sp.pivot); sp.pivot.updateMatrixWorld(true); this.specials.push(sp.kind === 'ferris' ? new Ferris(sp, l) : new SpinTarget(sp)); } return m; });
+    this.locMeshes = this.locs.map(l => { const m = buildLocation(l, this); scene.add(m.major, m.detail); for (const sp of m.spinners) { scene.add(sp.pivot); sp.pivot.updateMatrixWorld(true); this.specials.push(sp.kind === 'ferris' ? new Ferris(sp, l) : new SpinTarget(sp, l)); } return m; });
     this.sectors = buildScatter(this, quality);
   }
   rawHeight(x, z, info) {

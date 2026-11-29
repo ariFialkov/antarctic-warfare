@@ -93,6 +93,7 @@ export class Fx {
     if (c.obj && c.obj.meta && !big) this.damageObj(c.mesh, c.obj, pr.dmg);
   }
   impactVehicle(v, p, prev, pr) {
+    this.game.hitVehicle(v, pr.blast ? 0 : pr.dmg, pr.owner);
     const big = pr.blast >= 4; if (v.model.kick != null) v.model.kick = Math.max(v.model.kick, big ? 0.7 : 0.12);
     if (!this.near(p)) return; v.model.root.updateMatrixWorld(true); _b.copy(p).sub(prev).normalize(); _c.copy(prev).addScaledVector(_b, -1.5); _ray.set(_c, _b); _ray.far = 14; const hs = _ray.intersectObject(v.model.root, true); const h = hs.find(x => x.object.material !== this.decalMat && x.object.material !== this.scorchMat); if (!h) return;
     _n.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (_n.dot(_b) > 0) _n.negate();
@@ -110,6 +111,7 @@ export class Fx {
   damageObj(mesh, obj, d) { if (obj.dead) return; obj.hp -= d; if (obj.hp <= 0) this.destroyObj(mesh, obj); }
   // flatten a prop into a sooty heap, free its colliders, and throw its pieces around
   destroyObj(mesh, obj) {
+    const gm = this.game, who = this.lastOwner; if (who && who.isPlayer && gm.mode && gm.mode.onDestroy) { const l = gm.world.nearestLoc(obj.wx, obj.wz); if (Math.hypot(l.x - obj.wx, l.z - obj.wz) < l.R * 1.4) gm.mode.onDestroy('prop', l.f); }
     obj.dead = true; const g = mesh.geometry, P = g.attributes.position.array, C = g.attributes.color.array, by = obj.y; let cx = 0, cy = 0, cz = 0, n = 0; const cols = [];
     for (let i = obj.v0; i < obj.v1; i++) { const o = i * 3; cx += P[o]; cy += P[o + 1]; cz += P[o + 2]; n++; if ((i - obj.v0) % Math.max(1, Math.floor((obj.v1 - obj.v0) / 10)) === 0) cols.push(_col.setRGB(C[o], C[o + 1], C[o + 2]).getHex(THREE.LinearSRGBColorSpace)); }
     cx /= n; cy /= n; cz /= n;
@@ -132,10 +134,10 @@ export class Fx {
 
 // ---------------------------------------------------------------- generic turning machinery (turbines, windmill, radar, lamp)
 export class SpinTarget {
-  constructor(sp) { this.sp = sp; this.c = sp.pivot.getWorldPosition(new THREE.Vector3()); sp.mesh.geometry.computeBoundingSphere(); this.r = sp.mesh.geometry.boundingSphere.radius; this.reach = this.r + 8; this.base = sp.speed; this.hits = 0; this.jolt = 0; }
-  test(p0, p1, pr) { // rounds pass through the blades; they only disturb them
+  constructor(sp, loc) { this.sp = sp; this.loc = loc; this.c = sp.pivot.getWorldPosition(new THREE.Vector3()); sp.mesh.geometry.computeBoundingSphere(); this.r = sp.mesh.geometry.boundingSphere.radius; this.reach = this.r + 8; this.base = sp.speed; this.hits = 0; this.jolt = 0; }
+  test(p0, p1, pr, fx, g) { // rounds pass through the blades; they only disturb them
     _a.copy(p1).sub(p0); const t = clamp(_b.copy(this.c).sub(p0).dot(_a) / _a.lengthSq(), 0, 1); if (_b.copy(p0).addScaledVector(_a, t).distanceTo(this.c) > this.r * 0.8 || this.done === pr) return false; this.done = pr;
-    if (pr.blast >= 4) { this.hits++; this.jolt = 2.5; } else this.jolt = Math.max(this.jolt, 0.8); return false;
+    if (pr.blast >= 4) { this.jolt = 2.5; if (++this.hits === 2 && pr.owner && pr.owner.isPlayer && g.mode.onDestroy) g.mode.onDestroy('machine', this.loc.f); } else this.jolt = Math.max(this.jolt, 0.8); return false;
   }
   update(dt) { this.jolt = Math.max(0, this.jolt - dt * 0.6); const target = this.hits >= 2 ? 0 : this.base * (1 + this.jolt * (this.hits ? -0.3 : 1)); this.sp.speed += (target - this.sp.speed) * Math.min(1, dt * (this.hits >= 2 ? 0.5 : 3)); this.sp.pivot.rotation.z = this.hits ? Math.sin(performance.now() * 0.004) * 0.02 * this.hits : 0; }
 }
@@ -153,9 +155,9 @@ export class Ferris {
     const th = this.sp.mesh.rotation.z, big = pr.blast >= 5 || pr.dmg >= 80, dir = _c.copy(p1).sub(p0).normalize(), at = _n.copy(p0).lerp(p1, t);
     if (rho < 2.8) { // the axle
       fx.debris(at, _c.copy(dir).negate(), big ? 12 : 3, 0x8a96a8, big ? 8 : 3, big ? 0.24 : 0.08); this.shake = Math.max(this.shake, big ? 1 : 0.3); for (const p of this.pods) p.vel += (Math.random() - 0.5) * (big ? 5 : 1.2);
-      if (big && ++this.hub >= 3) this.breakLoose(dir, g); else if (big && g.player) g.ui.toast(`The Ferris wheel's axle is giving way… (${this.hub}/3)`); return true; }
+      if (big && ++this.hub >= 3) this.breakLoose(dir, g, pr.owner); else if (big && g.player) g.ui.toast(`The Ferris wheel's axle is giving way… (${this.hub}/3)`); return true; }
     for (const p of this.pods) { if (!p.on) continue; const px = Math.cos(p.a + th) * this.R, py = Math.sin(p.a + th) * this.R - 1.6; if (Math.hypot(x - px, y - py) > 2.5) continue;
-      fx.debris(at, _c.copy(dir).negate(), big ? 8 : 2, 0xf4f9ff, big ? 7 : 3, big ? 0.2 : 0.07); if (big) this.knockOff(p, dir, g); else p.vel += (x > px ? -1 : 1) * 3.2 + (Math.random() - 0.5); return true; }
+      fx.debris(at, _c.copy(dir).negate(), big ? 8 : 2, 0xf4f9ff, big ? 7 : 3, big ? 0.2 : 0.07); if (big) { this.knockOff(p, dir, g); if (pr.owner && pr.owner.isPlayer && g.mode.onDestroy) g.mode.onDestroy('pod', this.loc.f); } else p.vel += (x > px ? -1 : 1) * 3.2 + (Math.random() - 0.5); return true; }
     let dphi = ((Math.atan2(y, x) - th) % 0.5236 + 0.5236) % 0.5236; dphi = Math.min(dphi, 0.5236 - dphi);
     if (Math.abs(rho - 15) < 1.2 || Math.abs(rho - 13.5) < 0.9 || Math.abs(rho - 7) < 0.7 || rho * Math.sin(dphi) < 0.45) { // rim or spoke
       fx.debris(at, _c.copy(dir).negate(), big ? 8 : 2, 0xf4f9ff, big ? 7 : 3, big ? 0.2 : 0.07); this.shake = Math.max(this.shake, big ? 1 : 0.4); for (const p of this.pods) p.vel += (Math.random() - 0.5) * (big ? 4 : 1.4); return true; }
@@ -165,7 +167,8 @@ export class Ferris {
     p.on = false; const m = p.m, wp = m.getWorldPosition(new THREE.Vector3()), wq = m.getWorldQuaternion(new THREE.Quaternion()); m.parent.remove(m); g.scene.add(m); m.position.copy(wp); m.quaternion.copy(wq);
     this.bodies.push({ m, vx: dir.x * 7, vy: 3, vz: dir.z * 7, av: (Math.random() - 0.5) * 6, rest: 0 }); audio.burst(0.35, 600, 0.35, 0.8);
   }
-  breakLoose(dir, g) {
+  breakLoose(dir, g, by) {
+    this.by = by; if (by && by.isPlayer && g.mode.onDestroy) g.mode.onDestroy('wheel', this.loc.f);
     this.state = 'roll'; this.sp.speed = 0; this.t = 0; this.v = 1.5; this.vy = 0; audio.explode(20); audio.lose(); if (g.player) g.ui.toast('The Ferris wheel has broken loose!');
     const D = _b.set(1, 0, 0).applyQuaternion(this.sp.pivot.quaternion); D.y = 0; D.normalize(); this.sign = D.dot(dir) >= 0 ? 1 : -1; this.yaw = Math.atan2(D.x * this.sign, D.z * this.sign); for (const p of this.pods) p.vel += (Math.random() - 0.5) * 8;
   }
@@ -179,7 +182,7 @@ export class Ferris {
         this.v = clamp(this.v + (2.2 - slope * 14) * dt, 0, 13); let want = this.loc.seaA - this.yaw; want = ((want + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; this.yaw += clamp(want, -0.22 * dt, 0.22 * dt);
         piv.position.x += dx * this.v * dt; piv.position.z += dz * this.v * dt; const ty = gh + this.R + 0.6; this.vy -= 22 * dt; piv.position.y += this.vy * dt; if (piv.position.y < ty) { if (this.vy < -6) { audio.explode(30); g.shake = Math.max(g.shake, 0.5); g.puff(piv.position.x, gh + 0.5, piv.position.z, 14, 0xffffff, 6, 0.9); } piv.position.y = ty; this.vy = 0; }
         th -= this.sign * this.v * dt / this.R; this.crushT -= dt;
-        if (this.crushT <= 0) { this.crushT = 0.22; _c.set(piv.position.x, gh, piv.position.z); g.fx.blast(_c, 7, 9999); g.puff(_c.x, gh + 0.4, _c.z, 3, 0xffffff, 4, 0.7); for (const ch of g.chars) if (ch.alive && Math.hypot(ch.pos.x - _c.x, ch.pos.z - _c.z) < 3.4 && !ch.vehicle) g.damage(ch, 70, null, 'roadkill'); }
+        if (this.crushT <= 0) { this.crushT = 0.22; _c.set(piv.position.x, gh, piv.position.z); g.fx.lastOwner = this.by; g.fx.blast(_c, 7, 9999); g.puff(_c.x, gh + 0.4, _c.z, 3, 0xffffff, 4, 0.7); for (const ch of g.chars) if (ch.alive && Math.hypot(ch.pos.x - _c.x, ch.pos.z - _c.z) < 3.4 && !ch.vehicle) g.damage(ch, 70, null, 'roadkill'); }
         if (w.h(piv.position.x, piv.position.z) < -1.6) { this.state = 'sink'; this.t = 0; g.puff(piv.position.x, 0.5, piv.position.z, 18, 0xffffff, 8, 1); audio.burst(0.9, 500, 0.5, 0.6); } else if (this.t > 60 || (this.t > 4 && this.v < 0.4)) { this.state = 'topple'; this.t = 0; }
       } else { // tip over, then (in water) slide under
         const tip = Math.min(1, this.t / 4), e = tip * tip * (3 - 2 * tip); this.tilt = e * 1.42; this.v *= 1 - Math.min(1, dt * 1.5); piv.position.x += dx * this.v * dt; piv.position.z += dz * this.v * dt; th -= this.sign * this.v * dt / this.R;

@@ -11,6 +11,11 @@ export const store = {
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* storage full or blocked */ } },
   get profile() { return this.data.slots[this.data.active] || null; },
 };
+// An Open World life that has earned anything owes its hospital fee. That amount is held: it cannot be staked in
+// other modes, and deleting the character settles it. This is what stops "earn a little, abandon, repeat".
+const owes = sl => sl && sl.round && (sl.round.earned > 0 || sl.round.fated) ? sl.round.S : 0;
+store.held = (except) => store.data.slots.reduce((t, sl) => t + (sl === except ? 0 : owes(sl)), 0);
+store.spend = (except) => store.data.account.coins - store.held(except);
 // one shared wallet + callsign for every mode; save slots hold Open World characters only
 if (!store.data.account) { const a = store.data.slots.find(Boolean); store.data.account = { name: a ? a.name : '', coins: a ? Math.max(...store.data.slots.filter(Boolean).map(x => x.coins || 0)) : 1000, faction: a ? a.faction : 'penguins', cls: a ? a.cls : 'rifleman', stats: { kills: 0, wins: 0, games: 0 } }; }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,6 +32,8 @@ export class UI {
     const rs = () => { const d = Math.min(devicePixelRatio, 2); this.ov.width = innerWidth * d; this.ov.height = innerHeight * d; this.ovd = d; }; rs(); addEventListener('resize', rs);
   }
   get p() { return store.data.account; }
+  get spend() { return store.spend(); }
+  heldNote() { const h = store.held(); return h ? `<span class="muted" style="font-size:12px"> · ${h} held for hospital bills</span>` : ''; }
   html(h) { this.root.innerHTML = h; }
   showHud(on) { this.hudEl.hidden = !on; if (on) { this.root.innerHTML = ''; this.overlay = null; $('feed').innerHTML = ''; $('toasts').innerHTML = ''; $('hudName').textContent = this.game.player ? this.game.player.name : ''; } else this.ovc.clearRect(0, 0, this.ov.width, this.ov.height); }
 
@@ -34,11 +41,11 @@ export class UI {
   showSlots() {
     const s = store.data.slots;
     this.html(`<div class="screen center"><div class="card wide"><div class="row"><h2 class="grow">🗺️ Open World</h2><button class="btn sm ghost" data-act="menu">Back</button></div><p class="muted">Pick a character to continue their story, or enlist a new one. Three save slots, stored on this device.</p><div class="slots">${s.map((p, i) => p
-      ? `<div class="slot full" style="border-color:${FACTIONS[p.faction].css}"><span style="font-size:34px">${EMOJI[p.faction]}</span><b>${esc(p.name)}</b><span class="muted">${FACTIONS[p.faction].name} · ${CLASSES[p.faction].find(c => c.id === p.cls).name}</span><span class="muted">${p.stats.kills} takedowns · ${p.stats.banked} banked</span><span class="grow"></span><div class="row"><button class="btn sm grow" data-act="slot" data-i="${i}">Play</button><button class="btn sm ghost" data-act="del" data-i="${i}">Delete</button></div></div>`
+      ? `<div class="slot full" style="border-color:${FACTIONS[p.faction].css}"><span style="font-size:34px">${EMOJI[p.faction]}</span><b>${esc(p.name)}</b><span class="muted">${FACTIONS[p.faction].name} · ${CLASSES[p.faction].find(c => c.id === p.cls).name}</span><span class="muted">${p.stats.kills} takedowns · ${p.stats.banked} earned</span>${owes(p) ? `<span class="muted" style="color:#c9620a">Life in progress · hospital bill ${owes(p)} outstanding</span>` : ''}<span class="grow"></span><div class="row"><button class="btn sm grow" data-act="slot" data-i="${i}">Play</button><button class="btn sm ghost" data-act="del" data-i="${i}">Delete</button></div></div>`
       : `<button class="slot" data-act="new" data-i="${i}"><span style="font-size:34px">＋</span><b>Empty slot</b><span class="muted">Enlist a new character</span></button>`).join('')}</div></div></div>`);
   }
-  act_slot(d) { store.data.active = +d.i; store.save(); this.game.start(new OpenWorldMode({ profile: store.profile, wallet: this.p, save: () => store.save() })); }
-  act_del(d, el) { if (el.dataset.sure) { store.data.slots[+d.i] = null; if (store.data.active === +d.i) store.data.active = -1; store.save(); this.showSlots(); } else { el.dataset.sure = 1; el.textContent = 'Sure?'; el.classList.add('red'); el.classList.remove('ghost'); } }
+  act_slot(d) { store.data.active = +d.i; store.save(); this.game.start(new OpenWorldMode({ profile: store.profile, wallet: this.p, save: () => store.save(), spendable: () => store.spend(store.profile) })); }
+  act_del(d, el) { const fee = owes(store.data.slots[+d.i]); if (el.dataset.sure) { if (fee) { this.p.coins -= fee; audio.lose(); } store.data.slots[+d.i] = null; if (store.data.active === +d.i) store.data.active = -1; store.save(); this.showSlots(); } else { el.dataset.sure = 1; el.textContent = fee ? `Sure? Settles the ${fee} hospital bill` : 'Sure?'; el.classList.add('red'); el.classList.remove('ghost'); } }
   act_new(d) { this.setup = { kind: 'new', slot: +d.i, faction: 'penguins', cls: 'rifleman', name: '' }; this.showCreate(); }
   factionPick(sel) { return `<div class="pick">${PLAYABLE.map(f => `<button class="opt ${f === sel ? 'on' : ''}" style="--sel:${FACTIONS[f].css}" data-act="fac" data-f="${f}"><b>${EMOJI[f]} ${FACTIONS[f].name}</b>${FACTIONS[f].blurb}</button>`).join('')}</div>`; }
   classPick(f, sel) { return `<div class="pick">${CLASSES[f].map(c => `<button class="opt ${c.id === sel ? 'on' : ''}" style="--sel:${FACTIONS[f].css}" data-act="cls" data-c="${c.id}"><b>${c.name}</b>${c.desc}<em>${c.w.map(w => WEAPONS[w].name).join(' + ')} · ${SPECIALS[c.special].icon} ${c.strike || SPECIALS[c.special].name}</em></button>`).join('')}</div>`; }
@@ -56,32 +63,32 @@ export class UI {
   showMenu() {
     const p = this.p;
     this.html(`<div class="screen"><div class="menu-head"><div class="logo"><span>ANTARCTIC</span><b>WARFARE</b></div>
-      <div class="row"><a class="btn sm orange" href="weapons-catalog/" target="_blank" rel="noopener" style="text-decoration:none">🗂 Weapons Catalog ↗</a><span class="chip"><span class="coin">${p.coins}</span></span></div></div>
+      <div class="row"><a class="btn sm orange" href="weapons-catalog/" target="_blank" rel="noopener" style="text-decoration:none">🗂 Weapons Catalog ↗</a><span class="chip"><span class="coin">${p.coins}</span>${this.heldNote()}</span></div></div>
       <div class="modes">
         <button class="mode" data-act="open"><i style="background:var(--teal)"></i><span class="ico">🗺️</span><b>Open World</b><small>Roam all of Antarctica with a saved character. Run staked sorties, complete missions, jump rival patrols, bank your loot.</small></button>
         <button class="mode" data-act="setup" data-k="skirmish"><i style="background:var(--orange)"></i><span class="ico">⚔️</span><b>Skirmish</b><small>Quick 8v8 battle against a random opponent at a random location. Winner doubles their stake.</small></button>
         <button class="mode" data-act="setup" data-k="br"><i style="background:var(--purple)"></i><span class="ico">👑</span><b>Battle Royale</b><small>${BR_PLAYERS} animals, one shrinking blizzard. Top 5 get paid, last one standing takes 8×.</small></button>
       </div>
-      <div class="menu-foot"><button class="btn sm ghost" data-act="codex">📖 Armoury</button><button class="btn sm ghost" data-act="settings">⚙ Settings</button><button class="btn sm ghost" data-act="info">ℹ How it works</button>${p.coins < 25 ? '<button class="btn sm orange" data-act="relief">🦐 Claim Krill Relief (+500)</button>' : ''}<button class="btn sm ghost" data-act="fs">⛶ Fullscreen</button></div></div>`);
+      <div class="menu-foot"><button class="btn sm ghost" data-act="codex">📖 Armoury</button><button class="btn sm ghost" data-act="settings">⚙ Settings</button><button class="btn sm ghost" data-act="info">ℹ How it works</button>${this.spend < 25 ? '<button class="btn sm orange" data-act="relief">🦐 Claim Krill Relief (+500)</button>' : ''}<button class="btn sm ghost" data-act="fs">⛶ Fullscreen</button></div></div>`);
   }
-  act_relief() { if (this.p.coins < 25) { this.p.coins += 500; store.save(); audio.coin(); } this.showMenu(); }
+  act_relief() { if (this.spend < 25) { this.p.coins += 500; store.save(); audio.coin(); } this.showMenu(); }
   act_fs() { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); }
   act_menu() { const m = this.game.mode; if (m && m.kind === 'open' && m.hud().locked) { this.act_resume(); this.toast("You can't slip away while you're being hunted."); return; } if (m) this.game.stop(); this.game.paused = false; this.showMenu(); }
   act_open() { this.showSlots(); }
-  act_setup(d) { const p = this.p; this.setup = { kind: d.k, faction: p.faction, cls: p.cls, stake: Math.min(100, STAKES.filter(s => s <= p.coins).pop() || 25), lobby: 'all' }; this.showSetup(); }
+  act_setup(d) { const p = this.p; this.setup = { kind: d.k, faction: p.faction, cls: p.cls, stake: Math.min(100, STAKES.filter(s => s <= this.spend).pop() || 25), lobby: 'all' }; this.showSetup(); }
   showSetup() {
     const s = this.setup, p = this.p, br = s.kind === 'br'; if ($('nameIn')) p.name = $('nameIn').value;
-    this.html(`<div class="screen center"><div class="card wide"><div class="row"><h2 class="grow">${br ? '👑 Battle Royale' : '⚔️ Skirmish'}</h2><span class="chip"><span class="coin">${p.coins}</span></span></div>
+    this.html(`<div class="screen center"><div class="card wide"><div class="row"><h2 class="grow">${br ? '👑 Battle Royale' : '⚔️ Skirmish'}</h2><span class="chip"><span class="coin">${p.coins}</span>${this.heldNote()}</span></div>
       <input id="nameIn" type="text" maxlength="14" placeholder="Callsign" value="${esc(p.name || '')}" style="margin-top:10px"><h3 style="margin-top:10px">Faction</h3>${this.factionPick(s.faction)}<h3>Role</h3>${this.classPick(s.faction, s.cls)}
       ${br ? `<h3>Lobby</h3><div class="tabs"><button class="opt ${s.lobby === 'all' ? 'on' : ''}" data-act="lobby" data-l="all"><b>All Animals</b></button><button class="opt ${s.lobby === 'own' ? 'on' : ''}" data-act="lobby" data-l="own"><b>${FACTIONS[s.faction].name} Only</b></button></div>` : ''}
-      <h3>Stake</h3><div class="tabs">${STAKES.map(v => `<button class="opt ${v === s.stake ? 'on' : ''}" data-act="stake" data-v="${v}" ${v > p.coins ? 'disabled style="opacity:.4"' : ''}><b><span class="coin">${v}</span></b></button>`).join('')}</div>
+      <h3>Stake</h3><div class="tabs">${STAKES.map(v => `<button class="opt ${v === s.stake ? 'on' : ''}" data-act="stake" data-v="${v}" ${v > this.spend ? 'disabled style="opacity:.4"' : ''}><b><span class="coin">${v}</span></b></button>`).join('')}</div>
       <p class="muted">${br ? `Payouts: 1st ${BR_TABLE[0][2]}× · 2nd ${BR_TABLE[1][2]}× · 3rd ${BR_TABLE[2][2]}× · 4th–5th stake back.` : `Victory pays ${SKIRMISH_PAY}× your stake.`}</p>
-      <div class="row"><button class="btn ghost" data-act="menu">Back</button><span class="grow"></span><button class="btn orange big" data-act="deploy" ${s.stake > p.coins ? 'disabled' : ''}>Find match</button></div></div></div>`);
+      <div class="row"><button class="btn ghost" data-act="menu">Back</button><span class="grow"></span><button class="btn orange big" data-act="deploy" ${s.stake > this.spend ? 'disabled' : ''}>Find match</button></div></div></div>`);
   }
   act_lobby(d) { this.setup.lobby = d.l; this.showSetup(); }
-  act_stake(d) { if (+d.v <= this.p.coins) { this.setup.stake = +d.v; this.showSetup(); } }
+  act_stake(d) { if (+d.v <= this.spend) { this.setup.stake = +d.v; this.showSetup(); } }
   act_deploy() {
-    const s = this.setup, p = this.p; if (s.stake > p.coins) return;
+    const s = this.setup, p = this.p; if (s.stake > this.spend) return;
     p.name = (($('nameIn') ? $('nameIn').value : p.name) || '').trim() || 'Recruit' + Math.floor(Math.random() * 900 + 100); p.faction = s.faction; p.cls = s.cls;
     p.coins -= s.stake; p.stats.games++; store.save();
     const fate = rollFate(s.kind), n = s.kind === 'br' ? BR_PLAYERS - 1 : 15, g = this.game;
@@ -94,7 +101,7 @@ export class UI {
     const p = this.p; this.game.input.setEnabled(false); p.coins += o.payout; if (o.win) p.stats.wins++; p.stats.kills += o.kills; store.save(); o.payout > 0 ? audio.win() : audio.lose();
     setTimeout(() => { this.overlay = 'result'; this.html(`<div class="overlay"><div class="card result ${o.payout >= o.stake ? 'win' : 'lose'}"><h1>${o.title}</h1><p class="muted" style="text-align:center">${esc(o.sub)} · ${o.kills} takedowns</p><div class="pay">${o.payout > 0 ? `+<span class="coin">${o.payout}</span>` : `Stake lost: ${o.stake}`}</div><p class="muted" style="text-align:center">Balance <span class="coin">${p.coins}</span></p><div class="row" style="justify-content:center"><button class="btn ghost" data-act="menu">Main menu</button><button class="btn orange" data-act="again">Play again</button></div></div></div>`); }, 900);
   }
-  act_again() { const k = this.game.mode.kind, s = this.setup; this.game.stop(); this.setup = { ...s, kind: k, stake: Math.min(s.stake, STAKES.filter(v => v <= this.p.coins).pop() || 25) }; this.showSetup(); }
+  act_again() { const k = this.game.mode.kind, s = this.setup; this.game.stop(); this.setup = { ...s, kind: k, stake: Math.min(s.stake, STAKES.filter(v => v <= this.spend).pop() || 25) }; this.showSetup(); }
 
   // ---------- in-game overlays ----------
   open(name, html, freeze) { this.overlay = name; this.game.input.setEnabled(false); if (freeze) this.game.paused = true; this.html(html); }
@@ -120,7 +127,7 @@ export class UI {
     this.open('board', `<div class="overlay"><div class="card"><h2>📋 ${esc(loc.name)} Mission Board</h2><p class="muted">${loc.kind} · ${FACTIONS[loc.f].name} · Balance <span class="coin">${p.coins}</span></p>
       <p>Earned this life: <b class="coin">${r.earned}</b>. If you go down, the field hospital bills you <b>${r.S}</b> coins.</p>
       <h3 style="margin-top:12px">Contract tier <span class="muted">(from your next life)</span></h3><p class="muted">Higher tiers pay more for everything you do, and the hospital charges more when you fall.</p>
-      <div class="tabs">${LIFE_TIERS.map(v => `<button class="opt ${v === tier ? 'on' : ''}" data-act="tier" data-v="${v}" ${v > Math.max(p.coins, LIFE_TIERS[0]) ? 'disabled style="opacity:.4"' : ''}><b>${v}</b></button>`).join('')}</div>
+      <div class="tabs">${LIFE_TIERS.map(v => `<button class="opt ${v === tier ? 'on' : ''}" data-act="tier" data-v="${v}" ${v > Math.max(store.spend(mode.profile), LIFE_TIERS[0]) ? 'disabled style="opacity:.4"' : ''}><b>${v}</b></button>`).join('')}</div>
       <h3>Ways to earn</h3><p class="muted">Take down hostiles, win battles, finish missions, wreck enemy vehicles, guns, supplies and landmarks, steal enemy vehicles and trade them in at one of your towns, and sell fish here.</p>
       <div class="row"><button class="btn ghost" data-act="resume">Back to it</button><span class="grow"></span><button class="btn orange" data-act="sellfish" ${fish ? '' : 'disabled'}>🐟 Sell ${fish} fish</button></div></div></div>`, true);
   }
@@ -143,7 +150,7 @@ export class UI {
   act_inv() { const s = store.data.settings; s.invertY = !s.invertY; store.save(); this.act_settings(); }
   act_info() {
     this.html(`<div class="overlay"><div class="card"><h2>ℹ How it works</h2><p>Antarctic Warfare is an action game wrapped around a <b>game of chance</b>. Coins are play money with no cash value.</p><p>The result of every staked round is drawn at random <b>before</b> the round starts. Your play changes how the battle looks and feels, not who wins. Other "players" are simulated.</p>
-      <table class="table"><tr><td>Skirmish: chance of victory</td><td>${(SKIRMISH_WIN * 100).toFixed(1)}% · pays ${SKIRMISH_PAY}×</td></tr>${BR_TABLE.map(([p, pr, m]) => `<tr><td>Battle Royale: finish #${p}</td><td>${(pr * 100).toFixed(0)}% · pays ${m}×</td></tr>`).join('')}<tr><td>Open World: each life</td><td>The hospital fee is the stake. The total you can earn before enemies take you down is drawn when the life starts: ${LIFE_TABLE.map(([m, pr]) => `${m}× (${Math.round(pr * 100)}%)`).join(', ')}. About 95% return. You cannot be killed before that total is reached, and you cannot leave once the final attack begins.</td></tr></table>
+      <table class="table"><tr><td>Skirmish: chance of victory</td><td>${(SKIRMISH_WIN * 100).toFixed(1)}% · pays ${SKIRMISH_PAY}×</td></tr>${BR_TABLE.map(([p, pr, m]) => `<tr><td>Battle Royale: finish #${p}</td><td>${(pr * 100).toFixed(0)}% · pays ${m}×</td></tr>`).join('')}<tr><td>Open World: each life</td><td>The hospital fee is the stake. The total you can earn before enemies take you down is drawn when the life starts: ${LIFE_TABLE.map(([m, pr]) => `${m}× (${Math.round(pr * 100)}%)`).join(', ')}. About 95% return. You cannot be killed before that total is reached, and you cannot leave once the final attack begins. Once a life has earned anything its fee is owed: it is held back from your spendable balance, and deleting the character settles it.</td></tr></table>
       <div class="gap"></div><button class="btn" data-act="menu">Got it</button></div></div>`);
   }
 

@@ -206,7 +206,7 @@ export class OpenWorldMode {
   savePos() { const p = this.game.player; if (p && p.alive) { this.profile.pos = { x: p.pos.x, z: p.pos.z }; this.save(); } }
   // ----- the round -----
   newRound() {
-    const pr = this.profile, can = LIFE_TIERS.filter(t => t <= Math.max(this.wallet.coins, LIFE_TIERS[0])); let S = pr.tier || 100; if (!can.includes(S)) S = can[can.length - 1];
+    const pr = this.profile; pr.round = null; const can = LIFE_TIERS.filter(t => t <= Math.max(this.spendable ? this.spendable() : this.wallet.coins, LIFE_TIERS[0])); let S = pr.tier || 100; if (!can.includes(S)) S = can[can.length - 1];
     const f = rollFate('life'); pr.round = this.round = { S, P: Math.max(1, Math.round(S * f.mult)), earned: 0, fated: false, seed: f.seed }; this.fate = null; this.playerEvade = 1.5; this.save();
   }
   earn(frac, label) {

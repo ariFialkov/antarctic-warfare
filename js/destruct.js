@@ -9,7 +9,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const NEAR = 170; // effects further than this from the camera are skipped
 
 function tex(size, draw) { const cv = document.createElement('canvas'); cv.width = cv.height = size; draw(cv.getContext('2d'), size); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; }
-const holeTex = () => tex(64, (c, s) => { for (let i = 0; i < 9; i++) { const a = i * 0.7, r = 15 + (i * 37 % 11); c.fillStyle = 'rgba(255,255,255,0.5)'; c.beginPath(); c.arc(s / 2 + Math.cos(a) * 7, s / 2 + Math.sin(a) * 7, r * 0.8, 0, 6.3); c.fill(); } const g = c.createRadialGradient(s / 2, s / 2, 1, s / 2, s / 2, 12); g.addColorStop(0, 'rgba(10,14,26,0.95)'); g.addColorStop(0.7, 'rgba(24,32,52,0.85)'); g.addColorStop(1, 'rgba(24,32,52,0)'); c.fillStyle = g; c.beginPath(); c.arc(s / 2, s / 2, 12, 0, 6.3); c.fill(); });
+const holeTex = () => tex(64, (c, s) => { for (let i = 0; i < 14; i++) { const a = i * 2.4, d = 4 + (i * 29 % 13), r = 5 + (i * 37 % 9), x = s / 2 + Math.cos(a) * d, y = s / 2 + Math.sin(a) * d, g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.6, 'rgba(236,244,252,0.75)'); g.addColorStop(1, 'rgba(200,220,240,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 6.3); c.fill(); } for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.3, d = 20 + (i * 17 % 9); c.fillStyle = 'rgba(246,250,255,0.85)'; c.beginPath(); c.arc(s / 2 + Math.cos(a) * d, s / 2 + Math.sin(a) * d, 1.2 + (i % 3), 0, 6.3); c.fill(); } });
 const scorchTex = () => tex(128, (c, s) => { const g = c.createRadialGradient(s / 2, s / 2, 3, s / 2, s / 2, s / 2); g.addColorStop(0, 'rgba(14,16,24,0.85)'); g.addColorStop(0.3, 'rgba(30,34,46,0.6)'); g.addColorStop(0.65, 'rgba(60,70,90,0.22)'); g.addColorStop(1, 'rgba(60,70,90,0)'); c.fillStyle = g; c.fillRect(0, 0, s, s); for (let i = 0; i < 22; i++) { const a = i * 2.4, d = 14 + (i * 53 % 30), r = 5 + (i * 31 % 9), q = c.createRadialGradient(s / 2 + Math.cos(a) * d, s / 2 + Math.sin(a) * d, 0, s / 2 + Math.cos(a) * d, s / 2 + Math.sin(a) * d, r); q.addColorStop(0, 'rgba(18,20,30,0.4)'); q.addColorStop(1, 'rgba(18,20,30,0)'); c.fillStyle = q; c.fillRect(0, 0, s, s); } });
 
 // ray against one baked object's own triangles (index range recorded by the Kit), in world space
@@ -33,6 +33,11 @@ export class Fx {
     this.holes = mk(260, holeTex()); this.scorch = mk(70, scorchTex()); this.decalMat = this.holes.m.material; this.scorchMat = this.scorch.m.material; this.decalGeo = this.holes.m.geometry;
     this.chunkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), 160); this.chunkMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(160 * 3).fill(1), 3); this.chunkMesh.frustumCulled = false; this.chunkMesh.count = 0; this.chunkMesh.castShadow = true; s.add(this.chunkMesh);
     this.chunks = []; this.vehDecals = [];
+    // carved craters: replacement triangles for every bite taken out of a baked mesh live in one growing buffer
+    const CAP = 240000, cg = new THREE.BufferGeometry(); this.cr = { P: new Float32Array(CAP * 3), N: new Float32Array(CAP * 3), C: new Float32Array(CAP * 3), n: 0, cap: CAP, geo: cg };
+    cg.setAttribute('position', new THREE.BufferAttribute(this.cr.P, 3)); cg.setAttribute('normal', new THREE.BufferAttribute(this.cr.N, 3)); cg.setAttribute('color', new THREE.BufferAttribute(this.cr.C, 3)); cg.setDrawRange(0, 0);
+    const cm = new THREE.Mesh(cg, bakedMat); cm.frustumCulled = false; cm.castShadow = true; cm.receiveShadow = true; s.add(cm);
+    this.lumps = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ color: 0xf4f9ff, flatShading: true }), 360); this.lumps.frustumCulled = false; this.lumps.castShadow = true; for (let i = 0; i < 360; i++) this.lumps.setMatrixAt(i, ZERO); this.lumpI = 0; s.add(this.lumps);
   }
   near(p) { const c = this.game.camera.position; return (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < NEAR * NEAR; }
   decal(pool, p, n, size) { _d.position.copy(p).addScaledVector(n, 0.035); _d.quaternion.setFromUnitVectors(Z, n); _d.rotateZ(Math.random() * 6.283); _d.scale.setScalar(size); _d.updateMatrix(); pool.m.setMatrixAt(pool.i, _d.matrix); pool.i = (pool.i + 1) % pool.n; pool.m.instanceMatrix.needsUpdate = true; }
@@ -47,17 +52,43 @@ export class Fx {
     if (any) { g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; }
     return any;
   }
+  // Take a 3D bite out of a baked object. Triangles near the hit are removed from the object and replaced by
+  // finely subdivided copies whose vertices are pushed inwards into a ragged bowl, darkened inside, with a snowy lip.
+  carve(mesh, obj, hit, n, R, D) {
+    const cr = this.cr, g = mesh.geometry, P = g.attributes.position.array, C = g.attributes.color.array, I = g.index.array, ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z, hx = hit.x - ox, hy = hit.y - oy, hz = hit.z - oz, start = cr.n; let touched = 0;
+    const hash = (x, y, z) => { const q = Math.sin(Math.round(x * 50) * 12.9898 + Math.round(y * 50) * 78.233 + Math.round(z * 50) * 37.719) * 43758.5453; return q - Math.floor(q); };
+    const put = v => { const dx = v[0] - hx, dy = v[1] - hy, dz = v[2] - hz, d = Math.hypot(dx, dy, dz), o = cr.n * 3; let x = v[0], y = v[1], z = v[2], r = v[3], gg = v[4], b = v[5];
+      if (d < R * 1.2) { const nz = hash(x, y, z);
+        if (d < R) { const f = 1 - d / R, wl = Math.min(1, f / 0.26), wall = wl * wl * (3 - 2 * wl), k = D * wall * (0.7 + 0.3 * Math.sin(f * 1.5708)) * (0.72 + 0.56 * nz), tt = Math.min(1, f / 0.16), sh = 1 - 0.6 * tt * tt * (3 - 2 * tt), j = R * 0.11 * wall;
+          x -= n.x * k + (hash(y, z, x) - 0.5) * j; y -= n.y * k + (hash(z, x, y) - 0.5) * j; z -= n.z * k + (hash(x, z, y) - 0.5) * j; r *= sh * 0.96; gg *= sh; b *= Math.min(1, sh * 1.12); }
+        const rim = 1 - Math.abs(d - R) / (R * 0.22); if (rim > 0) { const lift = rim * R * 0.07 * (0.4 + nz), w = rim * (0.35 + 0.5 * nz); x += n.x * lift; y += n.y * lift; z += n.z * lift; r += (0.96 - r) * w; gg += (0.975 - gg) * w; b += (1 - b) * w; } }
+      cr.P[o] = x + ox; cr.P[o + 1] = y + oy; cr.P[o + 2] = z + oz; cr.C[o] = r; cr.C[o + 1] = gg; cr.C[o + 2] = b; cr.n++; };
+    const out = (a, b, c) => { if (cr.n + 3 > cr.cap) return; const o = cr.n * 3; put(a); put(b); put(c); const p = cr.P, ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2], vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nzz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nzz) || 1; nx /= l; ny /= l; nzz /= l; for (let k = 0; k < 9; k += 3) { cr.N[o + k] = nx; cr.N[o + k + 1] = ny; cr.N[o + k + 2] = nzz; } };
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2, (a[4] + b[4]) / 2, (a[5] + b[5]) / 2], len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // split the longest edge until pieces are small enough near the hit; keeps slivers from staying slivers
+    const sub = (a, b, c, lv) => { const lab = len(a, b), lbc = len(b, c), lca = len(c, a), e = Math.max(lab, lbc, lca), dc = Math.hypot((a[0] + b[0] + c[0]) / 3 - hx, (a[1] + b[1] + c[1]) / 3 - hy, (a[2] + b[2] + c[2]) / 3 - hz);
+      if (lv < 18 && e > R * 0.4 && dc < R * 1.22 + e * 0.5) { if (lab >= lbc && lab >= lca) { const m = mid(a, b); sub(a, m, c, lv + 1); sub(m, b, c, lv + 1); } else if (lbc >= lca) { const m = mid(b, c); sub(a, b, m, lv + 1); sub(a, m, c, lv + 1); } else { const m = mid(c, a); sub(a, b, m, lv + 1); sub(m, b, c, lv + 1); } } else out(a, b, c); };
+    const V = i => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2], C[i * 3], C[i * 3 + 1], C[i * 3 + 2]];
+    for (let i = obj.i0; i < obj.i1; i += 3) { const ia = I[i], ib = I[i + 1], ic = I[i + 2]; if (ia === ib) continue; const a = V(ia), b = V(ib), c = V(ic), e = Math.max(len(a, b), len(b, c), len(c, a));
+      if (Math.hypot((a[0] + b[0] + c[0]) / 3 - hx, (a[1] + b[1] + c[1]) / 3 - hy, (a[2] + b[2] + c[2]) / 3 - hz) > R * 1.25 + e * 0.67) continue; if (cr.n + 6000 > cr.cap) break;
+      sub(a, b, c, 0); I[i] = I[i + 1] = I[i + 2] = 0; touched++; }
+    if (!touched) return false;
+    g.index.needsUpdate = true; for (const k of ['position', 'normal', 'color']) { const at = cr.geo.attributes[k]; at.addUpdateRange(start * 3, (cr.n - start) * 3); at.needsUpdate = true; } cr.geo.setDrawRange(0, cr.n); (obj.cr = obj.cr || []).push([start, cr.n]); return true;
+  }
+  // a ring of thrown-up snow lumps around a ground burst
+  crater(p, n, R) { for (let i = 0; i < 9; i++) { const a = i * 0.7 + Math.random() * 0.5, d = R * (0.42 + Math.random() * 0.2), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, sc = R * (0.12 + Math.random() * 0.14); _d.position.set(x, this.game.world.h(x, z) + sc * 0.12, z); _d.rotation.set(Math.random() * 3, Math.random() * 6, Math.random() * 3); _d.scale.set(sc, sc * 0.6, sc); _d.updateMatrix(); this.lumps.setMatrixAt(this.lumpI, _d.matrix); this.lumpI = (this.lumpI + 1) % 360; } this.lumps.instanceMatrix.needsUpdate = true; }
   // a projectile stopped by the world: c is the collider it hit, or null for bare terrain
   impactWorld(p, prev, pr, c) {
-    const g = this.game, w = g.world, big = pr.blast >= 4;
+    const g = this.game, w = g.world, big = pr.blast >= 2, heavy = big || pr.dmg >= 60;
     const bell = w.nearestLoc(p.x, p.z); if (bell.landmark === 'bell' && Math.hypot(bell.x - p.x, bell.z - p.z) < 6 && p.y > bell.y + 4) { audio.tone(523, 1.4, 'sine', 0.28); audio.tone(1046, 0.9, 'sine', 0.12); audio.tone(784, 1.1, 'triangle', 0.08); }
     if (!this.near(p)) { if (c && c.obj && c.obj.meta && !big) this.damageObj(c.mesh, c.obj, pr.dmg); return; }
-    if (!c) { w.normal(p.x, p.z, _n); _a.set(p.x, w.h(p.x, p.z), p.z); if (big) { this.decal(this.scorch, _a, _n, pr.blast * 1.5); this.debris(_a, _n, 8, 0xf4f9ff, 7, 0.22); } else if (!pr.flame) this.decal(this.holes, _a, _n, 0.5 + pr.size * 1.6); return; }
+    if (!c) { w.normal(p.x, p.z, _n); _a.set(p.x, w.h(p.x, p.z), p.z); if (pr.blast >= 4) { this.decal(this.scorch, _a, _n, pr.blast * 1.1); this.crater(_a, _n, pr.blast * 0.6); this.debris(_a, _n, 8, 0xf4f9ff, 7, 0.22); } else if (!pr.flame) this.decal(this.holes, _a, _n, 0.45 + pr.size * 1.6); return; }
     if (c.obj && c.mesh) {
       _b.copy(p).sub(prev); const len = _b.length() || 1; _b.multiplyScalar(1 / len); _c.copy(prev).addScaledVector(_b, -1.2); const hit = rayObj(c.mesh, c.obj, _c, _b, len + 5);
-      if (hit) { _a.copy(_c).addScaledVector(_b, hit.t); _n.set(hit.nx, hit.ny, hit.nz); const col = this.colorAt(c.mesh, hit.vi);
-        if (big) { _d.position.copy(_a); const pt = _d.position.clone(), nn = _n.clone(); if (!this.dent(c.mesh, pt, nn, pr.blast * 0.42, pr.blast * 0.11)) this.decal(this.scorch, pt, nn, pr.blast * 0.32); _a.copy(pt); _n.copy(nn); this.debris(_a, _n, 12, col, 8, 0.24); this.debris(_a, _n, 5, 0xf4f9ff, 6, 0.18); }
-        else if (!pr.flame) { this.decal(this.holes, _a, _n, 0.3 + pr.size * 1.5); this.debris(_a, _n, 2, col, 3.5, 0.08); if (pr.dmg >= 60) this.dent(c.mesh, _a, _n, 0.6, 0.08); } }
+      if (hit) { const pt = _c.clone().addScaledVector(_b, hit.t), nn = new THREE.Vector3(hit.nx, hit.ny, hit.nz), col = this.colorAt(c.mesh, hit.vi);
+        if (heavy && !(c.obj.meta && c.obj.hp <= pr.dmg)) { const R = big ? Math.max(0.55, pr.blast * 0.3) : 0.34, D = Math.min(R * 0.62, 1.15); if (!this.carve(c.mesh, c.obj, pt, nn, R, D)) { if (!this.dent(c.mesh, pt, nn, R * 1.3, D * 0.8)) this.decal(this.holes, pt, nn, R * 1.4); }
+          this.debris(pt, nn, big ? Math.min(14, 5 + pr.blast) : 3, col, big ? 8 : 4, big ? 0.1 + pr.blast * 0.02 : 0.09); this.debris(pt, nn, big ? 5 : 1, 0xf4f9ff, 6, 0.15); }
+        else if (!pr.flame) { this.decal(this.holes, pt, nn, 0.3 + pr.size * 1.5); this.debris(pt, nn, 2, col, 3.5, 0.08); } }
     }
     if (c.obj && c.obj.meta && !big) this.damageObj(c.mesh, c.obj, pr.dmg);
   }
@@ -67,14 +98,14 @@ export class Fx {
     _n.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (_n.dot(_b) > 0) _n.negate();
     this.debris(h.point, _n, big ? 9 : 2, big ? 0x38404f : 0xc9ced6, big ? 7 : 3, big ? 0.2 : 0.07);
     const o = h.object, sc = o.scale; if (Math.abs(sc.x - 1) > 0.01 || Math.abs(sc.y - 1) > 0.01 || !o.isMesh || o.isSkinnedMesh) return;
-    const m = new THREE.Mesh(this.decalGeo, big ? this.scorchMat : this.decalMat); m.position.copy(o.worldToLocal(_a.copy(h.point).addScaledVector(_n, 0.03))); _c.copy(h.face.normal); m.quaternion.setFromUnitVectors(Z, _c); m.rotateZ(Math.random() * 6); m.scale.setScalar(big ? pr.blast * 0.5 : 0.28 + pr.size); o.add(m);
+    const m = new THREE.Mesh(this.decalGeo, big ? this.scorchMat : this.decalMat); m.position.copy(o.worldToLocal(_a.copy(h.point).addScaledVector(_n, 0.03))); _c.copy(h.face.normal); m.quaternion.setFromUnitVectors(Z, _c); m.rotateZ(Math.random() * 6); m.scale.setScalar(big ? Math.min(1.6, pr.blast * 0.22) : 0.28 + pr.size); o.add(m);
     this.vehDecals.push(m); if (this.vehDecals.length > 90) { const old = this.vehDecals.shift(); old.parent && old.parent.remove(old); }
   }
   // explosions: break props in range and scorch the ground
   blast(pos, radius, dmg) {
     const g = this.game, w = g.world, cell = 32, x0 = Math.floor((pos.x - radius - 6) / cell), x1 = Math.floor((pos.x + radius + 6) / cell), z0 = Math.floor((pos.z - radius - 6) / cell), z1 = Math.floor((pos.z + radius + 6) / cell);
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const a = w.breakGrid.get(i * 10007 + j); if (!a) continue; for (const e of a) { if (e.obj.dead) continue; const d = Math.hypot(e.obj.wx - pos.x, e.obj.wz - pos.z) - e.obj.meta.r; if (d < radius) this.damageObj(e.mesh, e.obj, dmg * (1 - 0.6 * clamp(d / radius, 0, 1))); } }
-    if (this.near(pos) && pos.y - w.h(pos.x, pos.z) < 1.2 && w.h(pos.x, pos.z) > 0) { w.normal(pos.x, pos.z, _n); _a.set(pos.x, w.h(pos.x, pos.z), pos.z); this.decal(this.scorch, _a, _n, radius * 1.3); }
+    if (this.near(pos) && pos.y - w.h(pos.x, pos.z) < 1.2 && w.h(pos.x, pos.z) > 0 && radius >= 4) { w.normal(pos.x, pos.z, _n); _a.set(pos.x, w.h(pos.x, pos.z), pos.z); this.decal(this.scorch, _a, _n, radius * 1.0); this.crater(_a, _n, radius * 0.6); }
   }
   damageObj(mesh, obj, d) { if (obj.dead) return; obj.hp -= d; if (obj.hp <= 0) this.destroyObj(mesh, obj); }
   // flatten a prop into a sooty heap, free its colliders, and throw its pieces around
@@ -84,6 +115,7 @@ export class Fx {
     cx /= n; cy /= n; cz /= n;
     for (let i = obj.v0; i < obj.v1; i++) { const o = i * 3, h = P[o + 1] - by; P[o + 1] = by + Math.max(0, h) * 0.09 + Math.random() * 0.1; P[o] = cx + (P[o] - cx) * 1.15 + (Math.random() - 0.5) * 0.3 * Math.min(1, h); P[o + 2] = cz + (P[o + 2] - cz) * 1.15 + (Math.random() - 0.5) * 0.3 * Math.min(1, h); C[o] *= 0.55; C[o + 1] *= 0.55; C[o + 2] *= 0.6; }
     g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; for (const c of obj.colRefs || []) c.dead = true;
+    if (obj.cr) { for (const [a, b] of obj.cr) this.cr.P.fill(0, a * 3, b * 3); this.cr.geo.attributes.position.needsUpdate = true; obj.cr = null; } // its carved pieces go with it
     _a.set(cx + mesh.position.x, cy + mesh.position.y, cz + mesh.position.z); if (!this.near(_a)) return;
     for (let i = 0; i < 16; i++) this.debris(_a, UP, 1, cols[i % cols.length], 6.5, 0.26); this.game.puff(_a.x, _a.y, _a.z, 12, 0xffffff, obj.meta.r * 1.6, 0.6); audio.burst(0.3, 900, 0.3 * Math.max(0, 1 - _a.distanceTo(this.game.camera.position) / 90), 0.8);
   }

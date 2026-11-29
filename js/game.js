@@ -5,12 +5,13 @@ import { makeVehicle } from './models.js';
 import { makeChar } from './animals.js';
 import { FACTIONS, CLASSES, WEAPONS, SPECIALS, VEHICLES, BOT_NAMES, clamp, lerp, pick } from './data.js';
 import { audio } from './audio.js';
+import { Fx } from './destruct.js';
 
 const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _c = V(), _n = V(), _d = new THREE.Object3D(), _col = new THREE.Color(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const angDiff = (a, b) => { let d = (a - b) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; return d; };
 const CLIMB = 0.95, BODY = { seals: 1.3, walrus: 1.4, orcas: 2.1 }; // steepest walkable grade; body scale per faction
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), _pv = new THREE.Vector3();
 const PREF = { melee: 0, shotgun: 11, flame: 9, auto: 26, semi: 32, sniper: 75, launcher: 38 };
 const VEH = VEHICLES;
 
@@ -32,7 +33,7 @@ export class Game {
     this.zoneMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 160, 64, 1, true), new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false })); this.zoneMesh.visible = false; this.scene.add(this.zoneMesh);
     this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 300, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, fog: false })); this.beacon.visible = false; this.scene.add(this.beacon);
     this.resize(); addEventListener('resize', () => this.resize());
-    this.attractT = Math.random() * 100; this.vDir = V(); this.vPivot = V();
+    this.attractT = Math.random() * 100; this.vDir = V(); this.vPivot = V(); this.fx = new Fx(this);
   }
   resize() { const w = innerWidth, h = innerHeight; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   botName() { return BOT_NAMES[this.nameIdx++ % BOT_NAMES.length]; }
@@ -40,6 +41,7 @@ export class Game {
   // ---------- lifecycle ----------
   clear() {
     for (const c of this.chars) this.scene.remove(c.model.root); for (const v of this.vehicles) this.scene.remove(v.model.root);
+    if (this.fx) this.fx.reset();
     this.chars = []; this.vehicles = []; this.projs = []; this.ghosts = []; this.puffs = []; this.strikes = []; this.player = null; this.zoneMesh.visible = false; this.beacon.visible = false; this.ring.visible = false;
   }
   start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; for (const l of this.world.locs) for (const pv of l.vehicles) { let x = pv.x, z = pv.z; if (VEH[pv.type].water && this.world.h(x, z) > -1.4) { const wp = this.world.waterPointNear(x, z, 120); if (!wp) continue; x = wp.x; z = wp.z; } this.spawnVehicle(pv.type, x, z, pv.yaw, pv.ac); } mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
@@ -143,6 +145,7 @@ export class Game {
     this.mode.onKill && this.mode.onKill(victim, killer, how);
   }
   explode(pos, radius, dmg, owner) {
+    this.fx.blast(pos, radius, dmg);
     const pd = this.player ? pos.distanceTo(this.player.pos) : 999; audio.explode(pd); if (pd < 40) this.shake = Math.max(this.shake, 0.7 * (1 - pd / 40));
     this.puff(pos.x, pos.y + 0.5, pos.z, 18, 0xffffff, radius * 1.1, radius * 0.5); this.puff(pos.x, pos.y + 0.6, pos.z, 6, 0xbfe6ff, radius * 0.6, radius * 0.7);
     for (const o of this.chars) { if (!o.alive) continue; if (owner && o !== owner && !this.hostile(owner, o)) continue; const d = o.pos.distanceTo(pos); if (d < radius + o.r) this.damage(o, dmg * (1 - 0.65 * clamp(d / radius, 0, 1)) * (o === owner ? 0.35 : 1), owner, 'blast'); }
@@ -350,7 +353,7 @@ export class Game {
     // soft separation
     const cs = this.chars; for (let i = 0; i < cs.length; i++) { const a = cs[i]; if (!a.alive || a.vehicle) continue; for (let j = i + 1; j < cs.length; j++) { const b = cs[j]; if (!b.alive || b.vehicle) continue; const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, m = a.r + b.r, d2 = dx * dx + dz * dz; if (d2 < m * m && d2 > 1e-4) { const d = Math.sqrt(d2), push = (m - d) * 0.5; a.pos.x -= dx / d * push; a.pos.z -= dz / d * push; b.pos.x += dx / d * push; b.pos.z += dz / d * push; } } }
     for (let i = cs.length - 1; i >= 0; i--) { const c = cs[i]; this.animate(c, dt); if (!c.alive && c.deadT > 5 && !c.isPlayer && !c.keep) this.remove(c); }
-    this.updateProjs(dt); this.updateStrikes(dt); this.updatePuffs(dt);
+    this.updateProjs(dt); this.updateStrikes(dt); this.updatePuffs(dt); this.fx.update(dt);
     w.update(dt, this.camera, p ? p.pos : this.camera.position);
     this.ui.update(dt);
     this.renderer.render(this.scene, this.camera);
@@ -367,7 +370,12 @@ export class Game {
         if (dx * dx + dy * dy + dz * dz < r * r) { hit = o; p.set(ox + sx * t, oy + sy * t, oz + sz * t); break; }
         if (o.len) { const lx = Math.sin(o.yaw) * o.len, lz = Math.cos(o.yaw) * o.len; let h2 = false; for (const e of [-1.7, -0.85, 0.85, 1.7]) { const ax = cx + lx * e, az = cz + lz * e, t2 = clamp((ax * sx + cy * sy + az * sz) / sl2, 0, 1), bx = ax - sx * t2, by = (cy - sy * t2) * 0.75, bz = az - sz * t2; if (bx * bx + by * by + bz * bz < r * r * 0.8) { h2 = true; p.set(ox + sx * t2, oy + sy * t2, oz + sz * t2); break; } } if (h2) { hit = o; break; } }
       }
-      if (!hit && (w.pointBlocked(p.x, p.y, p.z) || w.pointBlocked(ox + sx * 0.5, oy + sy * 0.5, oz + sz * 0.5) || p.y < -0.3)) done = true;
+      if (!hit && !done) { // set-pieces, then vehicles, then the world itself
+        _pv.set(ox, oy, oz);
+        for (const sp of w.specials) { const dx = sp.c.x - p.x, dz = sp.c.z - p.z; if (dx * dx + dz * dz < sp.reach * sp.reach && sp.test(_pv, p, pr, this.fx, this)) { done = true; break; } }
+        if (!done && !pr.flame) for (const v of this.vehicles) { if (!v.model.root.visible || (pr.owner && pr.owner.vehicle === v)) continue; const vd = VEH[v.type], vr = vd.r * 0.85, dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (dx * dx + dz * dz < vr * vr && p.y > v.pos.y - 0.4 && p.y < v.pos.y + Math.min(4.5, (vd.camH || 2.6) * 0.8)) { this.fx.impactVehicle(v, p, _pv, pr); done = true; break; } }
+        if (!done) { const wc = w.blocker(p.x, p.y, p.z) || w.blocker(ox + sx * 0.5, oy + sy * 0.5, oz + sz * 0.5); if (wc) { done = true; this.fx.impactWorld(p, _pv, pr, wc === 1 ? null : wc); } else if (p.y < -0.3) done = true; }
+      }
       if (hit || done) {
         if (pr.blast) this.explode(p, pr.blast, pr.dmg, pr.owner); else { if (hit) this.damage(hit, pr.dmg, pr.owner); if (!pr.flame || hit) this.puff(p.x, p.y, p.z, pr.flame ? 1 : 4, pr.col, 1.5, 0.3); }
         if (!pr.flame && pr.tl > 0.5) this.ghosts.push({ p: p.clone(), v: pr.v.clone(), sp: pr.v.length() || 1, tl: pr.tl, wd: pr.size * 0.85, t: 0.22 });

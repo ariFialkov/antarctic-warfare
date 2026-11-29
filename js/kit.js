@@ -27,10 +27,14 @@ export const bakedMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 export class Kit {
-  constructor() { this.pos = []; this.nor = []; this.col = []; this.idx = []; this.n = 0; this.base = new THREE.Matrix4(); this.cols = []; }
-  at(x, y, z, ry, fn) { const old = this.base.clone(); this.base.multiply(_m.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(0, ry, 0)), _s.set(1, 1, 1))); fn(); this.base.copy(old); }
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.idx = []; this.n = 0; this.base = new THREE.Matrix4(); this.cols = []; this.objs = []; this.cur = null; this.meta = null; this.depth = 0; }
+  // every top-level placement becomes a recorded object: its vertex, index and collider ranges are kept so
+  // impacts can be traced against just that object and breakable props can be collapsed later
+  open() { if (this.depth++ === 0) { _v.set(0, 0, 0).applyMatrix4(this.base); this.cur = { v0: this.n, i0: this.idx.length, c0: this.cols.length, meta: this.meta, x: _v.x, y: _v.y, z: _v.z }; this.meta = null; } }
+  close() { if (--this.depth === 0) { const o = this.cur; this.cur = null; o.v1 = this.n; o.i1 = this.idx.length; if (o.v1 > o.v0) { for (let i = o.c0; i < this.cols.length; i++) this.cols[i].obj = o; this.objs.push(o); } } }
+  at(x, y, z, ry, fn) { const old = this.base.clone(); this.base.multiply(_m.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(0, ry, 0)), _s.set(1, 1, 1))); this.open(); fn(); this.close(); this.base.copy(old); }
   // like at(), but the local up axis is tipped onto normal n so the object lies on a slope
-  atN(x, y, z, ry, n, fn) { const old = this.base.clone(); _qa.setFromAxisAngle(_up, ry); _qb.setFromUnitVectors(_up, n).multiply(_qa); this.base.multiply(_m.compose(_v.set(x, y, z), _qb, _s.set(1, 1, 1))); fn(); this.base.copy(old); }
+  atN(x, y, z, ry, n, fn) { const old = this.base.clone(); _qa.setFromAxisAngle(_up, ry); _qb.setFromUnitVectors(_up, n).multiply(_qa); this.base.multiply(_m.compose(_v.set(x, y, z), _qb, _s.set(1, 1, 1))); this.open(); fn(); this.close(); this.base.copy(old); }
   p(shape, color, x, y, z, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) {
     const g = typeof shape === 'string' ? G[shape] : shape, P = g.attributes.position.array, N = g.attributes.normal.array, cnt = P.length / 3;
     _m.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz)).premultiply(this.base); _n3.getNormalMatrix(_m);

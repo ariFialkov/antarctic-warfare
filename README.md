@@ -22,6 +22,7 @@ Then open `http://localhost:8080`. To install as an app, host it over HTTPS (any
 | `js/world.js` | Antarctica terrain from the planning-map outline: ice shelves, mountains, glaciers, rifts, crevasse fields, lakes, craters, pack ice, roads, ocean, sky, collision |
 | `js/towns.js` | Settlements: faction architecture, landmarks, street furniture, harbours, perimeter walls |
 | `js/scatter.js` | Wilderness dressing (wrecks, camps, huts, icebergs, road furniture), baked per map sector |
+| `js/destruct.js` | Impact effects: bullet holes, dents, debris, breakable props, vehicle hits, Ferris wheel set-piece |
 | `js/kit.js` | Bakes many primitives into single vertex-coloured meshes |
 | `js/animals.js` | Skinned animal models: lofted bodies on skeletons, blended procedural animation, weapon-grip IK |
 | `js/models.js` | Weapons and drivable vehicles with moving parts |

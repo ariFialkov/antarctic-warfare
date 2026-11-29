@@ -66,9 +66,11 @@ export function buildScatter(world, quality) {
   // down to the lowest ground under its footprint, so the uphill side sits in the snow instead of the downhill side floating.
   const LIE = { rock: 0.5, boulders: 1.7, darkrock: 0.6, drift: 0.5, bones: 8, tankwreck: 3, planewreck: 7, bunker: 5.5, supply: 3, camp: 6, shipwreck: 8, penitentes: 4.5 };
   const FOOT = { hut: 3.4, cairn: 0.8, fishhole: 4, snowman: 0.8, fumarole: 1.2, weather: 2.4, ruin: 7, opylon: 2.6, crystal: 2.5, shards: 2, checkpoint: 7.5, pole: 0.2, lamp: 0.5, signpost: 0.3 };
+  const SHP = { hut: 320, camp: 70, cairn: 50, bones: 160, fishhole: 60, tankwreck: 500, planewreck: 420, shipwreck: 800, bunker: 140, snowman: 30, supply: 50, weather: 70, ruin: 600, opylon: 300, crystal: 120, pole: 20, lamp: 25, signpost: 25, checkpoint: 180, shards: 90, penitentes: 40 }; // breakable props and their hit points
   const nrm = new THREE.Vector3();
   const put = (type, x, z, a = r() * 6.283, s = 1) => {
     const k = kitAt(x, z), draw = () => PROPS[type](k, r, s); if (FLOAT[type]) return k.at(x, 0, z, a, draw);
+    if (SHP[type]) k.meta = { hp: SHP[type], r: Math.max(1.2, LIE[type] > 2 ? LIE[type] * 0.6 : FOOT[type] || 1.5) };
     const h = world.h(x, z);
     if (LIE[type]) { const R = Math.max(0.8, LIE[type] * (LIE[type] < 2 ? s : 1)); nrm.set(world.h(x - R, z) - world.h(x + R, z), 2 * R, world.h(x, z - R) - world.h(x, z + R)).normalize(); if (nrm.y < 0.8) nrm.set(nrm.x, 0.8, nrm.z).normalize();
       const mid = (world.h(x - R, z) + world.h(x + R, z) + world.h(x, z - R) + world.h(x, z + R)) / 4; return k.atN(x, Math.min(h, mid) - 0.04, z, a, nrm, draw); }
@@ -119,6 +121,6 @@ export function buildScatter(world, quality) {
     if (rd.len > 420) { const i = Math.floor(P.length / 2), p = P[i], q = P[i + 1]; if (p.ok && world.slope(p.x, p.z) < 0.2) put('checkpoint', p.x, p.z, Math.atan2(q.x - p.x, q.z - p.z)); }
   }
   const out = [];
-  for (const e of kits.values()) { if (!e.kit.n) continue; for (const c of e.kit.cols) world.addCollider(c.x, c.z, c.r, c.top); const mesh = e.kit.bake(); world.scene.add(mesh); out.push({ mesh, x: e.x, z: e.z }); }
+  for (const e of kits.values()) { if (!e.kit.n) continue; const mesh = e.kit.bake(); for (const c of e.kit.cols) { const ref = world.addCollider(c.x, c.z, c.r, c.top, c.obj, mesh); if (c.obj) (c.obj.colRefs = c.obj.colRefs || []).push(ref); } world.registerObjs(mesh, e.kit.objs, 0, 0); world.scene.add(mesh); out.push({ mesh, x: e.x, z: e.z }); }
   return out;
 }

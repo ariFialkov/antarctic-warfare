@@ -204,7 +204,7 @@ const FPROPS = {
   albatross: ['perch', 'windsock', 'crateNet', 'eggNest', 'chimes', 'cairn', 'crates', 'eggNest'],
 };
 const HARDWARE = { penguins: ['icecrawler', 'rockhopper', 'mlrs'], seals: ['buggy', 'mantaTrailer'], orcas: ['tsunami'], walrus: ['cannon'], albatross: ['crateNet'] };
-const DRIVE = { icecrawler: 1, rockhopper: 1, mlrs: 1, buggy: 1, skiff: 1, schooner: 1, corvette: 1, remora: 1, longboat: 1 }; // spawned as real vehicles, not baked scenery
+const DRIVE = { tsunami: 1, cannon: 1, mortar: 1, mantaTrailer: 1, icecrawler: 1, rockhopper: 1, mlrs: 1, buggy: 1, skiff: 1, schooner: 1, corvette: 1, remora: 1, longboat: 1 }; // spawned as real vehicles, not baked scenery
 const BOATS = { penguins: ['skiff', 'schooner', 'corvette'], seals: ['skiff', 'skiff', 'schooner'], orcas: ['remora', 'remora', 'skiff'], walrus: ['longboat', 'longboat'], albatross: ['skiff'] };
 const GROUND = { penguins: 0xcfe4f5, seals: 0xb9b3a6, orcas: 0x4a5266, walrus: 0x9a7a5e, albatross: 0xd8cfa8 };
 const SMOKE = [0xdfe4ea, 0xeaeef2, 0xf4f6f9];

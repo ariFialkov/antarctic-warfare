@@ -1,7 +1,7 @@
 // Weapons and drivable vehicles, built from the geometry kit with separate moving parts.
 import * as THREE from '../vendor/three.module.min.js';
 import { Kit, bakedMat, wheel, gunBarrel } from './kit.js';
-import { WEAPONS } from './data.js';
+import { WEAPONS, VEHICLES } from './data.js';
 import { HULL, SPEC } from './hardware.js';
 
 const cache = {};
@@ -118,7 +118,8 @@ const BUILD = {
     rock.add(part('v_gentoo', k => {
       k.p('rbox', 0xd3dfea, 0, 0.72, 0, 2.3, 0.62, 5.0).p('rbox2', 0xe6eef7, 0, 1.18, -0.1, 3.0, 0.5, 4.5).p('rbox', 0xe6eef7, 0, 1.0, 2.3, 2.9, 0.12, 1.3, 0.5).p('rbox', 0xbcd8ee, 0, 0.72, 2.56, 2.3, 0.5, 0.2, -0.3);
       for (const s of [-1, 1]) { k.p('rbox', 0xe6eef7, s * 1.45, 1.1, 0, 0.78, 0.1, 5.3).p('rbox', 0xe6eef7, s * 1.45, 0.98, 2.72, 0.78, 0.34, 0.08, -0.5).p('rbox', 0xe6eef7, s * 1.45, 0.98, -2.72, 0.78, 0.34, 0.08, 0.5).p('rbox', 0x8fa6bd, s * 1.48, 1.28, -0.9, 0.56, 0.26, 1.3).p('box', DARK, s * 1.48, 1.28, -0.24, 0.5, 0.2, 0.02).p('sph', 0xfff2b0, s * 1.05, 1.02, 2.72, 0.24, 0.24, 0.12).p('torus', STEEL, s * 1.05, 1.02, 2.74, 0.3, 0.3, 0.8).p('archL', STEEL, s * 1.05, 0.9, 2.78, 0.36, 0.5, 0.3)
-        .p('torus', STEEL, s * 0.7, 0.66, 2.7, 0.2, 0.2, 2, X).p('cyl8', 0x8a4a2e, s * 0.9, 1.3, -2.5, 0.16, 0.7, 0.16, X).p('cyl8', BLACK, s * 0.9, 1.3, -2.87, 0.19, 0.05, 0.19, X).p('cyl6', WOOD, s * 1.5, 1.22, 1.2, 0.035, 1.3, 0.035, X).p('box', STEEL, s * 1.5, 1.22, 1.95, 0.2, 0.02, 0.24).p('sphL', SNOW, s * 1.2, 1.44, -1.9, 1.0, 0.2, 0.9); }
+        .p('torus', STEEL, s * 0.7, 0.66, 2.7, 0.2, 0.2, 2, X).p('rbox2', 0x8a4a2e, s * 1.46, 1.3, -2.2, 0.4, 0.3, 0.8).p('cyl8', BLACK, s * 1.46, 1.54, -2.46, 0.12, 0.3, 0.12).p('sph', 0xbcd8ee, s * 0.78, 1.0, 2.5, 0.46, 0.46, 0.4).p('torus', DARK, s * 0.78, 1.0, 2.6, 0.5, 0.5, 0.8).p('cyl6', WOOD, s * 1.5, 1.22, 1.2, 0.035, 1.3, 0.035, X).p('box', STEEL, s * 1.5, 1.22, 1.95, 0.2, 0.02, 0.24).p('sphL', SNOW, s * 1.2, 1.44, -1.9, 1.0, 0.2, 0.9); }
+      gunBarrel(k, 0.78, 1.0, 2.62, 0.95, 0.04); gunBarrel(k, -0.78, 1.0, 2.62, 0.95, 0.04);
       for (let i = 0; i < 5; i++) k.p('box', BLACK, -0.8 + i * 0.4, 1.445, -1.7, 0.3, 0.02, 0.9); k.p('box', DARK, 0, 1.44, -1.7, 2.1, 0.012, 1.0).p('rbox', ORANGE, 0, 1.19, -2.36, 2.6, 0.2, 0.04).p('box', WHITE, 0, 1.19, -2.385, 0.6, 0.14, 0.01);
       for (let i = 0; i < 4; i++) k.p('rbox', BLACK, -0.9 + i * 0.6, 1.08, 2.12, 0.5, 0.06, 0.22, 0.5); k.p('cyl20', DARK, 0, 1.44, 0.2, 2.1, 0.08, 2.1).p('sphL', SNOW, 0.5, 1.42, 1.4, 1.2, 0.14, 0.8).p('rbox', 0x6f8a4a, -1.0, 1.52, 0.9, 0.4, 0.22, 0.6).p('rbox', WOOD, 1.0, 1.5, -0.6, 0.44, 0.2, 0.44, 0, 0.3); }, true));
     turret.add(part('v_gentoo_t', k => {
@@ -158,7 +159,7 @@ function generic(type, ac) {
   if (sp.wheels) for (const [x, y, z, r, w, steer] of sp.wheels) { const piv = new THREE.Group(), q = spinWheel(r, w, 0, 0, 0, false, sp.tan); piv.position.set(x, y, z); piv.add(q); root.add(piv); wheels.push({ piv, q, steer }); }
   let turret = null, elev = null, barrel = null;
   if (sp.turret) { turret = new THREE.Group(); turret.position.set(...sp.turret.at); turret.add(part('hwt_' + type + ac, k => sp.turret.draw(k, ac), true)); elev = new THREE.Group(); if (sp.turret.barrel) { elev.position.set(...sp.turret.elev); barrel = part('hwb_' + type, k => sp.turret.barrel(k), true); elev.add(barrel); turret.add(elev); } rock.add(turret); }
-  const water = !sp.tr && !sp.wheels;
+  const water = !!VEHICLES[type].water;
   const m = { root, turret, elev, kick: 0, vel: 0, st: 0, update(v, dt, steer, time) {
     m.kick = damp(m.kick, 0, 5, dt); m.st = damp(m.st, steer, 6, dt); if (barrel) barrel.position.z = -0.4 * m.kick; const k = Math.min(1, Math.abs(v.speed) / 12), acc = dt > 0 ? (v.speed - m.vel) / dt : 0; m.vel = v.speed;
     if (water) { rock.position.y = Math.sin(time * 1.6 + seed) * 0.07; rock.rotation.z = m.st * k * 0.14 + Math.sin(time * 1.1 + seed) * 0.025; rock.rotation.x = Math.sin(time * 1.3 + seed) * 0.02 - k * 0.03 - m.kick * 0.02; }

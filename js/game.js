@@ -124,7 +124,7 @@ export class Game {
   shoot(from, dir, speed, g, dmg, owner, life, blast, col, size, flame) { if (this.projs.length < 255) this.projs.push({ p: from.clone(), v: dir.clone().multiplyScalar(speed), g, dmg, owner, life, blast, col, size, flame }); }
   damage(victim, amt, attacker, how) {
     if (!victim.alive || victim.inv > 0) return;
-    if (attacker) amt *= attacker.dmgMul; amt *= victim.resist; if (victim.vehicle) amt *= VEH[victim.vehicle.type].resist;
+    if (attacker) amt *= attacker.dmgMul; amt *= victim.resist; if (victim.vehicle && !victim.remote) amt *= VEH[victim.vehicle.type].resist;
     if (this.mode.filterDamage) amt = this.mode.filterDamage(victim, amt, attacker, how);
     if (amt <= 0) return;
     victim.hp -= amt; victim.lastHit = this.time; victim.flash = 1; victim.lastAttacker = attacker;
@@ -217,17 +217,26 @@ export class Game {
   }
 
   // ---------- vehicles ----------
-  spawnVehicle(type, x, z, yaw = 0, ac) { const model = makeVehicle(type, ac), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0, shots: 0 }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
+  spawnVehicle(type, x, z, yaw = 0, ac) { const model = makeVehicle(type, ac), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0, cd2: 0, shots: 0, towing: null, towedBy: null }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
   placeVehicle(v) {
     const w = this.world, s = VEH[v.type]; v.pos.y = s.water ? Math.max(w.h(v.pos.x, v.pos.z), s.float || 0) : w.ground(v.pos.x, v.pos.z);
     w.normal(v.pos.x, v.pos.z, _n); if (s.water || v.pos.y <= -0.3) _n.set(0, 1, 0);
     _q.setFromAxisAngle(UP, v.yaw); _q2.setFromUnitVectors(UP, _n); v.model.root.quaternion.copy(_q2).multiply(_q); v.model.root.position.copy(v.pos);
   }
-  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open' || p.waterOnly) return null; let best = null, bd = 1e9; for (const v of this.vehicles) { if (v.driver) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - VEH[v.type].r; if (d < 3.2 && d < bd) { bd = d; best = v; } } return best; }
-  enterVehicle(c, v) { c.vehicle = v; v.driver = c; c.vel.set(0, 0, 0); }
-  exitVehicle(c) { const v = c.vehicle; if (!v) return; v.driver = null; v.speed = 0; c.vehicle = null; const ex = VEH[v.type].r + 1.4; c.pos.x += Math.cos(v.yaw) * ex; c.pos.z -= Math.sin(v.yaw) * ex; c.pos.y = this.world.ground(c.pos.x, c.pos.z); c.model.root.visible = true; }
+  // orcas cannot climb aboard: they link to their own faction's unmanned hardware from the water nearby
+  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open') return null; let best = null, bd = 1e9; for (const v of this.vehicles) { const s = VEH[v.type]; if (v.driver || s.tow || v.towedBy || (p.waterOnly && s.f !== 'orcas')) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - s.r, reach = p.waterOnly ? (s.fixed ? 48 : 22) : 3.2; if (d < reach && d < bd) { bd = d; best = v; } } return best; }
+  hitchTarget(v) { if (v.towing || (v.type !== 'waddle' && v.type !== 'buggy')) return null; return this.vehicles.find(t => VEH[t.type].tow && !t.towedBy && Math.hypot(t.pos.x - v.pos.x, t.pos.z - v.pos.z) < 7.5) || null; }
+  unhitch(v) {
+    const t = v.towing; if (!t) return; v.towing = null; t.towedBy = null;
+    const wp = t.type === 'mantaTrailer' ? this.world.waterPointNear(t.pos.x, t.pos.z, 16) : null;
+    if (wp) { this.scene.remove(t.model.root); this.vehicles.splice(this.vehicles.indexOf(t), 1); this.spawnVehicle('trailer', t.pos.x, t.pos.z, t.yaw); this.spawnVehicle('manta', wp.x, wp.z, t.yaw + Math.PI); this.puff(wp.x, 0.3, wp.z, 14, 0xffffff, 3, 0.7); this.ui.toast('Manta launched! Trailer unhitched.'); }
+    else this.ui.toast(t.type === 'mantaTrailer' ? 'Trailer unhitched. Back it up to the water to launch the Manta.' : 'Trailer unhitched.');
+  }
+  enterVehicle(c, v) { c.vehicle = v; v.driver = c; c.vel.set(0, 0, 0); c.remote = !!c.waterOnly; if (c.isPlayer) { if (c.remote) this.ui.toast(`Echolocation link: ${VEH[v.type].name}`); if (VEH[v.type].gun2) this.ui.toast('Right mouse / aim button fires the bow machine guns'); } }
+  exitVehicle(c) { const v = c.vehicle; if (!v) return; v.driver = null; v.speed = 0; c.vehicle = null; if (c.remote) { c.remote = false; return; } const ex = VEH[v.type].r + 1.4; c.pos.x += Math.cos(v.yaw) * ex; c.pos.z -= Math.sin(v.yaw) * ex; c.pos.y = this.world.ground(c.pos.x, c.pos.z); c.model.root.visible = true; }
   driveVehicle(v, dt, thr, steer) {
     const s = VEH[v.type], w = this.world, h = w.h(v.pos.x, v.pos.z), wet = h < -0.6;
+    if (s.fixed) { v.cd -= dt; v.cd2 -= dt; v.model.update(v, dt, 0, this.time); return; }
     let max = s.max; if (s.water ? !wet : wet) max = s.water ? 2 : 4;
     const target = thr * (thr < 0 ? max * 0.4 : max); v.speed += clamp(target - v.speed, -s.acc * 2 * dt, s.acc * dt);
     if (Math.abs(v.speed) > max) v.speed *= 0.94;
@@ -237,7 +246,8 @@ export class Game {
     if (w.collide(v.pos, s.r)) v.speed *= 0.9;
     v.pos.x = clamp(v.pos.x, X0 + 25, -X0 - 25); v.pos.z = clamp(v.pos.z, Z0 + 25, -Z0 - 25);
     if (s.water && w.h(v.pos.x, v.pos.z) > -0.5 && w.h(v.pos.x, v.pos.z) >= h) { v.pos.x = ox; v.pos.z = oz; v.speed = 0; }
-    this.placeVehicle(v); v.cd -= dt; v.model.update(v, dt, steer, this.time);
+    this.placeVehicle(v); v.cd -= dt; v.cd2 -= dt; v.model.update(v, dt, steer, this.time);
+    if (v.towing) { const t = v.towing, hx = v.pos.x - Math.sin(v.yaw) * (s.r + 0.5), hz = v.pos.z - Math.cos(v.yaw) * (s.r + 0.5), dx = hx - t.pos.x, dz = hz - t.pos.z, d = Math.hypot(dx, dz) || 1; t.yaw = Math.atan2(dx, dz); t.pos.x = hx - dx / d * 3.4; t.pos.z = hz - dz / d * 3.4; this.placeVehicle(t); t.model.update({ speed: v.speed }, dt, 0, this.time); }
     if (Math.abs(v.speed) > 8) { for (const o of this.chars) if (o.alive && o !== v.driver && this.hostile(v.driver, o) && Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) < s.r + o.r + 0.3 && this.time - (o.ranOver || -9) > 0.8) { o.ranOver = this.time; this.damage(o, 45 + Math.abs(v.speed) * 2.5, v.driver, 'roadkill'); } if (Math.random() < 0.5) this.puff(v.pos.x - Math.sin(v.yaw) * 1.5, v.pos.y + 0.2, v.pos.z - Math.cos(v.yaw) * 1.5, 1, 0xffffff, 1.5, 0.7); }
   }
 
@@ -252,9 +262,15 @@ export class Game {
       // gentle aim assist for touch
       if (inp.touch && !v) { let best = null, ba = 0.14; for (const o of this.chars) { if (!o.alive || !this.hostile(p, o)) continue; const d = p.pos.distanceTo(o.pos); if (d > wd.range || d < 2) continue; const a = Math.abs(angDiff(Math.atan2(o.pos.x - p.pos.x, o.pos.z - p.pos.z), this.camYaw)); if (a < ba) { ba = a; best = o; } } if (best) { const d = Math.hypot(best.pos.x - p.pos.x, best.pos.z - p.pos.z); this.camYaw += angDiff(Math.atan2(best.pos.x - p.pos.x, best.pos.z - p.pos.z), this.camYaw) * Math.min(1, dt * 4); this.camPitch += (Math.atan2(best.pos.y + best.h * 0.5 - p.pos.y - p.h * 0.9, d) + 0.06 - this.camPitch) * Math.min(1, dt * 2.5); } }
       if (v) {
-        this.driveVehicle(v, dt, inp.mz, inp.mx); p.pos.copy(v.pos); p.yaw = v.yaw; p.vel.set(Math.sin(v.yaw) * v.speed, 0, Math.cos(v.yaw) * v.speed);
+        this.driveVehicle(v, dt, inp.mz, inp.mx);
+        if (!p.remote) { p.pos.copy(v.pos); p.yaw = v.yaw; p.vel.set(Math.sin(v.yaw) * v.speed, 0, Math.cos(v.yaw) * v.speed); }
+        else { p.vel.set(0, 0, 0); if (Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) > 170) { this.ui.toast('Echolocation link lost: out of range'); this.exitVehicle(p); return; } }
         const vd = VEH[v.type], G = vd.gun;
-        if (v.model.turret) { v.model.turret.rotation.y = this.camYaw - v.yaw; v.model.elev.rotation.x = -clamp(this.camPitch + 0.06, -0.12, 0.45); }
+        if (v.model.turret) { v.model.turret.rotation.y = this.camYaw - v.yaw; v.model.elev.rotation.x = -clamp(this.camPitch + 0.06, -0.12, 0.45) - (vd.elevBase || 0); }
+        const G2 = vd.gun2; if (G2 && inp.ads && v.cd2 <= 0) { // hull machine guns: fixed forward, nudged toward the crosshair when it is ahead
+          v.cd2 = G2.cd; const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), side = (v.shots2 = !v.shots2) ? 1 : -1; _b.set(v.pos.x + fx * 3.7 - fz * 0.78 * side, v.pos.y + 1.0, v.pos.z + fz * 3.7 + fx * 0.78 * side); _c.copy(this.aim).sub(_b).normalize();
+          if (_c.x * fx + _c.z * fz < 0.9) _c.set(fx, 0.02, fz); _c.set(_c.x + (Math.random() - 0.5) * 0.03, _c.y + (Math.random() - 0.5) * 0.03, _c.z + (Math.random() - 0.5) * 0.03).normalize();
+          this.shoot(_b, _c, G2.speed, 0, G2.dmg, p, 0.6, 0, 0xffffff, G2.size); if (side > 0) audio.shot('auto', 0); }
         if (G && inp.fire && v.cd <= 0) {
           v.cd = G.cd; if (G.salvo && ++v.shots >= G.salvo) { v.shots = 0; v.cd = G.reload; this.ui.toast('Reloading rocket pods…'); }
           v.model.kick = 1; const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
@@ -263,7 +279,8 @@ export class Game {
           if (G.spread) _c.set(_c.x + (Math.random() - 0.5) * G.spread, _c.y + (Math.random() - 0.5) * G.spread, _c.z + (Math.random() - 0.5) * G.spread).normalize();
           this.shoot(_b, _c, G.speed, G.g, G.dmg, p, 5, G.blast, 0xffffff, G.size); this.puff(_b.x, _b.y, _b.z, G.dmg > 60 ? 9 : 3, 0xffffff, 2.5, 0.5); audio.shot(G.dmg > 60 ? 'launcher' : 'sniper', 0); this.shake = Math.max(this.shake, G.dmg > 60 ? 0.4 : 0.12);
         }
-        if (inp.take('use')) this.exitVehicle(p);
+        if (inp.take('special') && v.towing) this.unhitch(v);
+        if (inp.take('use')) { const ht = this.hitchTarget(v); if (ht) { v.towing = ht; ht.towedBy = v; this.ui.toast('Trailer hitched. Q (★) unhitches; do it by the water to launch the Manta.'); } else this.exitVehicle(p); }
       } else {
         const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
         this.move(p, dt, fx * inp.mz - fz * inp.mx, fz * inp.mz + fx * inp.mx, inp.sprint && !ads && inp.mz > 0, inp.take('jump'));
@@ -281,7 +298,7 @@ export class Game {
     // camera
     const big = Math.max(1, p.h / 1.7), vs = v ? VEH[v.type] : null, dist = (v ? vs.cam : ads ? (wd.type === 'sniper' ? 1.4 : 2.6) : 5.4) * (v ? 1 : 0.5 + 0.5 * big), fov = ads ? (wd.type === 'sniper' ? 24 : 48) : p.sliding ? 76 : 68;
     if (Math.abs(this.camera.fov - fov) > 0.1) { this.camera.fov = lerp(this.camera.fov, fov, Math.min(1, dt * 10)); this.camera.updateProjectionMatrix(); }
-    const pivot = this.vPivot.set(p.pos.x, p.pos.y + (v ? vs.camH || 2.2 : p.h * 0.95), p.pos.z), rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw), sh = (v ? 0 : ads ? 0.55 : 0.85) * Math.sqrt(big);
+    const pp = v ? v.pos : p.pos, pivot = this.vPivot.set(pp.x, pp.y + (v ? vs.camH || 2.2 : p.h * 0.95), pp.z), rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw), sh = (v ? 0 : ads ? 0.55 : 0.85) * Math.sqrt(big);
     let D = dist; for (let s = 0.25; s <= 1.001; s += 0.125) { const t = dist * s; if (w.pointBlocked(pivot.x - dir.x * t + rx * sh, pivot.y - dir.y * t + 0.2, pivot.z - dir.z * t + rz * sh)) { D = Math.max(0.6, t - dist * 0.125 - 0.2); break; } }
     this.camDist = lerp(this.camDist || D, D, D < (this.camDist || D) ? 1 : Math.min(1, dt * 6));
     const cam = this.camera; cam.position.set(pivot.x - dir.x * this.camDist + rx * sh, pivot.y - dir.y * this.camDist + 0.35, pivot.z - dir.z * this.camDist + rz * sh);
@@ -304,7 +321,7 @@ export class Game {
     const m = c.model; c.recoil = Math.max(0, c.recoil - dt * 9); c.swing = Math.max(0, c.swing - dt); c.flash = Math.max(0, c.flash - dt * 6);
     if (!c.alive) c.deadT += dt;
     m.animate(c, dt, this.time);
-    if (c.vehicle) { const s = VEH[c.vehicle.type].seat; m.root.visible = s > -5; m.root.position.set(c.pos.x, c.pos.y + s, c.pos.z); }
+    if (c.vehicle && !c.remote) { const s = VEH[c.vehicle.type].seat; m.root.visible = s > -5; m.root.position.set(c.pos.x, c.pos.y + s, c.pos.z); }
     else m.root.position.set(c.pos.x, c.pos.y - (c.alive ? 0 : Math.max(0, c.deadT - 3) * 0.6), c.pos.z);
     m.root.rotation.y = c.yaw;
   }

@@ -56,13 +56,13 @@ export class UI {
   showMenu() {
     const p = this.p;
     this.html(`<div class="screen"><div class="menu-head"><div class="logo"><span>ANTARCTIC</span><b>WARFARE</b></div>
-      <div class="row"><span class="chip"><span class="coin">${p.coins}</span></span></div></div>
+      <div class="row"><a class="btn sm orange" href="weapons-catalog/" target="_blank" rel="noopener" style="text-decoration:none">🗂 Weapons Catalog ↗</a><span class="chip"><span class="coin">${p.coins}</span></span></div></div>
       <div class="modes">
         <button class="mode" data-act="open"><i style="background:var(--teal)"></i><span class="ico">🗺️</span><b>Open World</b><small>Roam all of Antarctica with a saved character. Run staked sorties, complete missions, jump rival patrols, bank your loot.</small></button>
         <button class="mode" data-act="setup" data-k="skirmish"><i style="background:var(--orange)"></i><span class="ico">⚔️</span><b>Skirmish</b><small>Quick 8v8 battle against a random opponent at a random location. Winner doubles their stake.</small></button>
         <button class="mode" data-act="setup" data-k="br"><i style="background:var(--purple)"></i><span class="ico">👑</span><b>Battle Royale</b><small>${BR_PLAYERS} animals, one shrinking blizzard. Top 5 get paid, last one standing takes 8×.</small></button>
       </div>
-      <div class="menu-foot"><button class="btn sm ghost" data-act="codex">📖 Armoury</button><a class="btn sm ghost" href="weapons-catalog/" target="_blank" rel="noopener" style="text-decoration:none">🗂 Catalog</a><button class="btn sm ghost" data-act="settings">⚙ Settings</button><button class="btn sm ghost" data-act="info">ℹ How it works</button>${p.coins < 25 ? '<button class="btn sm orange" data-act="relief">🦐 Claim Krill Relief (+500)</button>' : ''}<button class="btn sm ghost" data-act="fs">⛶ Fullscreen</button></div></div>`);
+      <div class="menu-foot"><button class="btn sm ghost" data-act="codex">📖 Armoury</button><button class="btn sm ghost" data-act="settings">⚙ Settings</button><button class="btn sm ghost" data-act="info">ℹ How it works</button>${p.coins < 25 ? '<button class="btn sm orange" data-act="relief">🦐 Claim Krill Relief (+500)</button>' : ''}<button class="btn sm ghost" data-act="fs">⛶ Fullscreen</button></div></div>`);
   }
   act_relief() { if (this.p.coins < 25) { this.p.coins += 500; store.save(); audio.coin(); } this.showMenu(); }
   act_fs() { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); }

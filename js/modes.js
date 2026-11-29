@@ -5,7 +5,7 @@
 // visible result always lands on the pre-rolled one. rollFate is the single source of truth and is
 // the only thing that would need to move server-side for a real-stakes deployment.
 import * as THREE from '../vendor/three.module.min.js';
-import { FACTIONS, CLASSES, mulberry32, clamp, lerp, pick } from './data.js';
+import { FACTIONS, CLASSES, VEHICLES, mulberry32, clamp, lerp, pick } from './data.js';
 import { audio } from './audio.js';
 
 export const BR_TABLE = [[1, 0.05, 8], [2, 0.06, 4], [3, 0.08, 2], [4, 0.07, 1], [5, 0.07, 1]]; // place, probability, payout multiplier
@@ -94,6 +94,7 @@ export class SkirmishMode {
   hud() { return { top: `<b class="ally">${this.tickets.A}</b><span>${fmtT(Math.max(0, this.limit - this.t))}</span><b class="enemy">${this.tickets.B}</b>`, objective: this.objective, dead: !this.game.player.alive ? `Redeploying in ${Math.ceil(Math.max(0, this.respawnT))}…` : null }; }
   markers() { return this.variant === 'objective' ? [{ x: this.obj.x, z: this.obj.z, col: '#ffd23a' }] : []; }
 }
+const VEHICLES_FIXED = v => v.type === 'tsunami' || v.type === 'cannon' || v.type === 'mortar';
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // =====================================================================================
@@ -258,7 +259,7 @@ export class OpenWorldMode {
   }
   hud() {
     const g = this.game, p = g.player, s = this.sortie, m = this.mission, l = g.world.nearestLoc(p.pos.x, p.pos.z); let prompt = null;
-    if (p.alive) { if (p.vehicle) prompt = 'Exit vehicle'; else if (g.nearVehicle(p)) prompt = 'Drive'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board'; }
+    if (p.alive) { if (p.vehicle) prompt = g.hitchTarget(p.vehicle) ? 'Hitch trailer' : p.remote ? 'Unlink' : 'Exit vehicle'; else if (g.nearVehicle(p)) prompt = p.waterOnly ? 'Link: ' + VEHICLES[g.nearVehicle(p).type].name : VEHICLES_FIXED(g.nearVehicle(p)) ? 'Man the gun' : 'Drive'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board'; }
     return { top: s ? `<span>💰 Loot ${this.loot()}</span><span>×${s.mult.toFixed(2)}</span><span>Stake ${s.stake}</span>` : `<span>Free roam</span><span>${dist2(l, p.pos) < l.R * 1.6 ? l.name : 'The Ice'}</span>`,
       objective: s ? (s.bust ? '⚠ Bounty hunters inbound. Survive!' : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '') : 'Explore, or start a sortie at a friendly Mission Board',
       dead: !p.alive ? `Recovering in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt };

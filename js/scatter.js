@@ -1,4 +1,5 @@
 // Wilderness dressing: everything between the settlements, baked per map sector so it culls cheaply.
+import * as THREE from '../vendor/three.module.min.js';
 import { mulberry32 } from './data.js';
 import { Kit, C } from './kit.js';
 import { X0, Z0, toWorld, FEATURES, SEA, LAND, SHELF, FLOE, LAKE, CREV, DRY, GLACIER } from './world.js';
@@ -28,7 +29,7 @@ const PROPS = {
   cairn(k, r) { for (let i = 0; i < 5; i++) k.p('dod', i % 2 ? C.stone : C.stoneD, (r() - 0.5) * 0.2, 0.3 + i * 0.5, (r() - 0.5) * 0.2, 1.3 - i * 0.2, 0.6, 1.2 - i * 0.2, 0, i); k.p('cyl8', C.wood, 0, 3.4, 0, 0.08, 1.8, 0.08).p('box', C.orange, 0.4, 4, 0, 0.8, 0.5, 0.04); k.collide(0, 0, 0.7, 2.6); },
   bones(k, r) { for (let i = 0; i < 5; i++) k.p('archL', C.white, 0, -0.2, -4 + i * 2, 6 - Math.abs(i - 2), 8 - Math.abs(i - 2) * 1.4, 4, 0, 0, (r() - 0.5) * 0.2); k.p('sphL', C.white, 0, 1.2, 7.4, 2.8, 2.2, 4.4).p('sphL', C.white, 0, 0.5, 9.6, 1.6, 0.8, 3).p('cyl8', C.white, 0, 0.3, 0, 0.5, 14, 0.5, Math.PI / 2); k.collide(0, 7.4, 1.6, 2.2); },
   fishhole(k, r) {
-    k.p('cyl8', 0x0d3a80, 0, 0.04, 0, 2.2, 0.08, 2.2).p('torus', C.snow, 0, 0.1, 0, 2.5, 2.5, 4, Math.PI / 2).p('box', C.wood, 1.9, 0.3, 0, 0.6, 0.6, 0.6).p('cyl8', C.wood, 1.2, 1.2, 0, 0.05, 2.4, 0.05, 0, 0, 0.9).p('cyl8', C.glass, 2.2, 0.3, 1, 0.5, 0.6, 0.5);
+    k.p('cyl8', 0x0d3a80, 0, 0.07, 0, 2.2, 0.14, 2.2).p('torus', C.snow, 0, 0.1, 0, 2.5, 2.5, 4, Math.PI / 2).p('box', C.wood, 1.9, 0.3, 0, 0.6, 0.6, 0.6).p('cyl8', C.wood, 1.2, 1.2, 0, 0.05, 2.4, 0.05, 0, 0, 0.9).p('cyl8', C.glass, 2.2, 0.3, 1, 0.5, 0.6, 0.5);
     for (let i = 0; i < 3; i++) k.p('sphL', i % 2 ? 0x9fb6c9 : C.orange, 2 + i * 0.3, 0.12, -1 - i * 0.2, 0.3, 0.16, 0.8, 0, i);
     if (r() < 0.45) { const col = [0x2f7fd6, C.red, C.gold][Math.floor(r() * 3)]; k.p('box', col, -3.4, 1.2, 0, 2.4, 2.4, 2.4).p('prism', C.snow, -3.4, 2.9, 0, 3.2, 1.2, 3).p('box', C.black, -2.18, 1, 0, 0.05, 1.8, 0.9).p('cyl8', C.steel, -3.9, 3.5, 0.6, 0.2, 1, 0.2); k.collide(-3.4, 0, 1.7, 3); }
   },
@@ -61,7 +62,19 @@ const FLOAT = { seastack: 1, bergTab: 1, bergPin: 1, buoy: 1 };
 export function buildScatter(world, quality) {
   const S = 500, kits = new Map(), r = mulberry32(77), dens = quality > 0 ? 1 : 0.55;
   const kitAt = (x, z) => { const i = Math.floor((x - X0) / S), j = Math.floor((z - Z0) / S), key = i + '_' + j; let e = kits.get(key); if (!e) kits.set(key, e = { kit: new Kit(), x: X0 + (i + 0.5) * S, z: Z0 + (j + 0.5) * S }); return e.kit; };
-  const put = (type, x, z, a = r() * 6.283, s = 1) => { const k = kitAt(x, z); k.at(x, FLOAT[type] ? 0 : world.h(x, z), z, a, () => PROPS[type](k, r, s)); };
+  // LIE: tip the object onto the slope under its footprint. Everything else stays upright and is bedded
+  // down to the lowest ground under its footprint, so the uphill side sits in the snow instead of the downhill side floating.
+  const LIE = { rock: 0.5, boulders: 1.7, darkrock: 0.6, drift: 0.5, bones: 8, tankwreck: 3, planewreck: 7, bunker: 5.5, supply: 3, camp: 6, shipwreck: 8, penitentes: 4.5 };
+  const FOOT = { hut: 3.4, cairn: 0.8, fishhole: 4, snowman: 0.8, fumarole: 1.2, weather: 2.4, ruin: 7, opylon: 2.6, crystal: 2.5, shards: 2, checkpoint: 7.5, pole: 0.2, lamp: 0.5, signpost: 0.3 };
+  const nrm = new THREE.Vector3();
+  const put = (type, x, z, a = r() * 6.283, s = 1) => {
+    const k = kitAt(x, z), draw = () => PROPS[type](k, r, s); if (FLOAT[type]) return k.at(x, 0, z, a, draw);
+    const h = world.h(x, z);
+    if (LIE[type]) { const R = Math.max(0.8, LIE[type] * (LIE[type] < 2 ? s : 1)); nrm.set(world.h(x - R, z) - world.h(x + R, z), 2 * R, world.h(x, z - R) - world.h(x, z + R)).normalize(); if (nrm.y < 0.8) nrm.set(nrm.x, 0.8, nrm.z).normalize();
+      const mid = (world.h(x - R, z) + world.h(x + R, z) + world.h(x, z - R) + world.h(x, z + R)) / 4; return k.atN(x, Math.min(h, mid) - 0.04, z, a, nrm, draw); }
+    const R = (FOOT[type] || 1) * (type === 'shards' || type === 'crystal' || type === 'fumarole' ? s : 1); let y = h; for (let i = 0; i < 6; i++) y = Math.min(y, world.h(x + Math.cos(i * 1.047) * R, z + Math.sin(i * 1.047) * R));
+    k.at(x, y - 0.03, z, a, draw);
+  };
   const clear = (x, z, m) => world.locs.every(l => { const d = Math.hypot(l.x - x, l.z - z); return d > l.R * m + 6 && !(l.mole && d < l.mole.len + 45); });
   const scatter = (type, count, rule, s0 = 1, s1 = 1, flat = 9, m = 1.25) => {
     let c = 0; count = Math.round(count * dens);

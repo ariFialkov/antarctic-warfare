@@ -81,6 +81,8 @@ input[type=text]:focus { border-color: var(--blue); } input[type=range] { width:
 #crosshair.hit b { opacity: 1; transition: none; } #crosshair.kill b { opacity: 1; filter: drop-shadow(0 0 3px #f00) sepia(1) saturate(20) hue-rotate(-30deg); transition: none; } #crosshair.foe i { background: #ff5a5a; }
 #deadmsg { position: absolute; top: 38%; left: 50%; transform: translateX(-50%); font-size: 28px; background: rgba(18, 48, 92, .6); padding: 10px 24px; border-radius: 16px; }
 #prompt { position: absolute; top: 62%; left: 50%; transform: translateX(-50%); background: #fff; color: var(--navy); text-shadow: none; border-radius: 12px; padding: 6px 14px; font-size: 15px; box-shadow: 0 4px 0 rgba(18, 48, 92, .25); }
+#prompt2 { position: absolute; top: 69%; left: 50%; transform: translateX(-50%); background: var(--orange); color: #fff; text-shadow: none; border-radius: 12px; padding: 6px 14px; font-size: 15px; box-shadow: 0 4px 0 rgba(18, 48, 92, .25); white-space: nowrap; }
+#prompt2 kbd { background: #fff; color: var(--navy); border-radius: 6px; padding: 1px 7px; margin-right: 6px; font-family: inherit; }
 #prompt kbd { background: var(--navy); color: #fff; border-radius: 6px; padding: 1px 7px; margin-right: 6px; font-family: inherit; }
 #mini { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: 150px; height: 150px; border-radius: 50%; overflow: hidden; border: 4px solid #fff; box-shadow: 0 4px 0 rgba(18, 48, 92, .3); background: #0d3a80; }
 #status { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: min(260px, 34vw); }

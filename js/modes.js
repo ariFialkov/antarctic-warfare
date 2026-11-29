@@ -262,7 +262,7 @@ export class OpenWorldMode {
     if (p.alive) { if (p.vehicle) prompt = g.hitchTarget(p.vehicle) ? 'Hitch trailer' : p.remote ? 'Unlink' : 'Exit vehicle'; else if (g.nearVehicle(p)) prompt = p.waterOnly ? 'Link: ' + VEHICLES[g.nearVehicle(p).type].name : VEHICLES_FIXED(g.nearVehicle(p)) ? 'Man the gun' : 'Drive'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board'; }
     return { top: s ? `<span>💰 Loot ${this.loot()}</span><span>×${s.mult.toFixed(2)}</span><span>Stake ${s.stake}</span>` : `<span>Free roam</span><span>${dist2(l, p.pos) < l.R * 1.6 ? l.name : 'The Ice'}</span>`,
       objective: s ? (s.bust ? '⚠ Bounty hunters inbound. Survive!' : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '') : 'Explore, or start a sortie at a friendly Mission Board',
-      dead: !p.alive ? `Recovering in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt };
+      dead: !p.alive ? `Recovering in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt, prompt2: p.alive && p.vehicle && p.vehicle.towing ? (g.towAction(p.vehicle).kind === 'release' ? 'Release Manta into the water' : 'Unhitch trailer') : null };
   }
   markers() { const out = []; if (this.mission && this.mission.loc) out.push({ x: this.mission.loc.x, z: this.mission.loc.z, col: '#ffd23a' }); if (this.battle) out.push({ x: this.battle.x, z: this.battle.z, col: '#ff4a4a' }); return out; }
 }

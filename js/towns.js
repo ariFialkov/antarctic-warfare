@@ -242,7 +242,7 @@ export function buildLocation(loc, world) {
   const prop = (name, x, z, a) => DRIVE[name] ? park(name, x, z, a) : kd.at(x, 0, z, a, () => P[name](kd, r, ac));
   // plaza under the landmark, ringed with lamps and bunting
   if (!ship) {
-    const pr = Math.min(18, reserve - 2); kd.p('cyl', GROUND[f], 0, 0.05, 0, pr * 2, 0.1, pr * 2);
+    const pr = Math.min(18, reserve - 2); kd.p('cyl20', GROUND[f], 0, 0.08, 0, pr * 2, 0.16, pr * 2);
     const nl = 8, cs = [C.red, C.gold, C.teal, C.orange, C.purple];
     for (let i = 0; i < nl; i++) { const a = i / nl * 6.283, x = Math.cos(a) * (pr + 1.5), z = Math.sin(a) * (pr + 1.5), a2 = (i + 1) / nl * 6.283, x2 = Math.cos(a2) * (pr + 1.5), z2 = Math.sin(a2) * (pr + 1.5);
       kd.at(x, 0, z, -a - Math.PI / 2, () => P[f === 'seals' || f === 'walrus' ? 'lantern' : f === 'orcas' ? 'coralLamp' : 'lamp'](kd, r, ac));
@@ -253,7 +253,7 @@ export function buildLocation(loc, world) {
   // buildings (major mesh) dressed with paths, smoke, drifts and neighbours' clutter (detail mesh)
   const dress = (s, rad, smokeH) => {
     const len = s.d - rad - reserve + 3, a = Math.atan2(-s.x, -s.z), m = (s.d + rad * 0.2 + reserve - 3) / 2 / s.d;
-    if (len > 1 && !A) kd.at(s.x * m, 0, s.z * m, a, () => kd.p('box', C.path, 0, 0.04, 0, 2.4, 0.08, len + rad * 0.8));
+    if (len > 1 && !A) kd.at(s.x * m, 0, s.z * m, a, () => kd.p('box', C.path, 0, 0.025, 0, 2.4, 0.05, len + rad * 0.8));
     for (let i = 0; i < 3; i++) { const b = s.a + Math.PI + (i - 1) * 0.9; kd.p('sphL', C.snow, s.x + Math.sin(b) * rad * 0.95, -0.1, s.z + Math.cos(b) * rad * 0.95, 3 + r() * 2, 1.2 + r(), 2.4 + r()); }
     if (smokeH) for (let i = 0; i < 4; i++) kd.p('sphL', SMOKE[i % 3], s.x + i * 0.5, smokeH + i * 1.3, s.z + i * 0.2, 0.8 + i * 0.45);
     for (let i = 0; i < 2; i++) { const b = s.a + (i ? 1 : -1) * (1.3 + r() * 0.6), d = rad + 2.4, x = s.x + Math.sin(b) * d, z = s.z + Math.cos(b) * d; if (Math.hypot(x, z) < R - 3 && placed.every(p => p === s.ref || Math.hypot(p.x - x, p.z - z) > p.r + 1.2)) { placed.push({ x, z, r: 1.6 }); prop(pick(FPROPS[f]), x, z, s.a + r() - 0.5); } }
@@ -291,7 +291,7 @@ export function buildLocation(loc, world) {
   for (let i = 0; i < n; i++) { const her = loc.heritage && i % 3 === 0; build(her ? loc.heritage : f, her && loc.heritage === 'seals'); }
   // main streets out to the road gates
   const dirs = loc.roadDirs || [];
-  if (!A) for (const a of dirs) kd.at(0, 0, 0, a, () => { const L = R - reserve + 4; kd.p('box', C.path, 0, 0.03, reserve - 3 + L / 2, 5, 0.07, L); for (let z = reserve + 4; z < R - 6; z += 13) for (const sx of [-3.6, 3.6]) kd.at(sx, 0, z, sx > 0 ? -Math.PI / 2 : Math.PI / 2, () => P.lamp(kd)); kd.at(0, 0, R - 1, 0, () => gate(kd, f, ac)); });
+  if (!A) for (const a of dirs) kd.at(0, 0, 0, a, () => { const L = R - reserve + 4; kd.p('box', C.path, 0, 0.05, reserve - 3 + L / 2, 5, 0.1, L); for (let z = reserve + 4; z < R - 6; z += 13) for (const sx of [-3.6, 3.6]) kd.at(sx, 0, z, sx > 0 ? -Math.PI / 2 : Math.PI / 2, () => P.lamp(kd)); kd.at(0, 0, R - 1, 0, () => gate(kd, f, ac)); });
   // parked hardware and kind-specific set dressing
   for (let i = 0; i < loc.size; i++) { const s = spot(4.5, 20); if (s) prop(pick(HARDWARE[f]), s.x, s.z, r() * 6.283); }
   if (/Research|Base|Station/.test(loc.kind)) { for (let i = 0; i < 5; i++) { const s = spot(2, 12); if (s) prop(i < 3 ? 'solar' : 'mast', s.x, s.z, 0.4); } }

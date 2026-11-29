@@ -21,7 +21,7 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q > 0, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, q > 1 ? 2 : q > 0 ? 1.5 : 1));
     this.renderer.shadowMap.enabled = q > 0; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(68, 1, 0.3, 5000); this.camera.rotation.order = 'YXZ';
+    this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(68, 1, 0.5, 4600); this.camera.rotation.order = 'YXZ';
     this.world = new World(this.scene, q);
     this.chars = []; this.projs = []; this.puffs = []; this.strikes = []; this.vehicles = []; this.time = 0; this.mode = null; this.player = null;
     this.camYaw = 0; this.camPitch = 0; this.shake = 0; this.aim = V(); this.nameIdx = Math.floor(Math.random() * BOT_NAMES.length);
@@ -219,18 +219,21 @@ export class Game {
   // ---------- vehicles ----------
   spawnVehicle(type, x, z, yaw = 0, ac) { const model = makeVehicle(type, ac), v = { type, pos: V().set(x, this.world.ground(x, z), z), yaw, speed: 0, model, driver: null, cd: 0, cd2: 0, shots: 0, towing: null, towedBy: null }; this.scene.add(model.root); this.vehicles.push(v); this.placeVehicle(v); return v; }
   placeVehicle(v) {
-    const w = this.world, s = VEH[v.type]; v.pos.y = s.water ? Math.max(w.h(v.pos.x, v.pos.z), s.float || 0) : w.ground(v.pos.x, v.pos.z);
-    w.normal(v.pos.x, v.pos.z, _n); if (s.water || v.pos.y <= -0.3) _n.set(0, 1, 0);
+    const w = this.world, s = VEH[v.type], x = v.pos.x, z = v.pos.z; v.pos.y = s.water ? Math.max(w.h(x, z), s.float || 0) : w.ground(x, z) + 0.06; // a little clearance so treads and skis never share a plane with the snow
+    const e = Math.max(1.2, s.r * 0.8); _n.set(w.h(x - e, z) - w.h(x + e, z), 2 * e, w.h(x, z - e) - w.h(x, z + e)).normalize(); if (s.water || v.pos.y <= -0.3) _n.set(0, 1, 0);
     _q.setFromAxisAngle(UP, v.yaw); _q2.setFromUnitVectors(UP, _n); v.model.root.quaternion.copy(_q2).multiply(_q); v.model.root.position.copy(v.pos);
   }
   // orcas cannot climb aboard: they link to their own faction's unmanned hardware from the water nearby
-  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open') return null; let best = null, bd = 1e9; for (const v of this.vehicles) { const s = VEH[v.type]; if (v.driver || s.tow || v.towedBy || (p.waterOnly && s.f !== 'orcas')) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - s.r, reach = p.waterOnly ? (s.fixed ? 48 : 22) : 3.2; if (d < reach && d < bd) { bd = d; best = v; } } return best; }
+  nearVehicle(p) { if (!this.mode || this.mode.kind !== 'open') return null; let best = null, bd = 1e9; for (const v of this.vehicles) { const s = VEH[v.type]; if (v.driver || s.tow || v.towedBy || v.slide || (p.waterOnly && s.f !== 'orcas')) continue; const d = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - s.r, reach = p.waterOnly ? (s.fixed ? 48 : 22) : 3.2; if (d < reach && d < bd) { bd = d; best = v; } } return best; }
   hitchTarget(v) { if (v.towing || (v.type !== 'waddle' && v.type !== 'buggy')) return null; return this.vehicles.find(t => VEH[t.type].tow && !t.towedBy && Math.hypot(t.pos.x - v.pos.x, t.pos.z - v.pos.z) < 7.5) || null; }
-  unhitch(v) {
-    const t = v.towing; if (!t) return; v.towing = null; t.towedBy = null;
-    const wp = t.type === 'mantaTrailer' ? this.world.waterPointNear(t.pos.x, t.pos.z, 16) : null;
-    if (wp) { this.scene.remove(t.model.root); this.vehicles.splice(this.vehicles.indexOf(t), 1); this.spawnVehicle('trailer', t.pos.x, t.pos.z, t.yaw); this.spawnVehicle('manta', wp.x, wp.z, t.yaw + Math.PI); this.puff(wp.x, 0.3, wp.z, 14, 0xffffff, 3, 0.7); this.ui.toast('Manta launched! Trailer unhitched.'); }
-    else this.ui.toast(t.type === 'mantaTrailer' ? 'Trailer unhitched. Back it up to the water to launch the Manta.' : 'Trailer unhitched.');
+  // what the tow key would do right now: slide the Manta off if water is close, otherwise drop the trailer
+  towAction(v) { const t = v.towing; if (!t) return null; if (t.type === 'mantaTrailer') { const wp = this.world.waterPointNear(t.pos.x, t.pos.z, 28, -1.0, 4); if (wp) return { kind: 'release', wp }; } return { kind: 'unhitch' }; }
+  tow(v) {
+    const act = this.towAction(v), t = v.towing; if (!act) return;
+    if (act.kind === 'unhitch') { v.towing = null; t.towedBy = null; this.ui.toast(t.type === 'mantaTrailer' ? 'Trailer unhitched. Tow it near water to launch the Manta.' : 'Trailer unhitched.'); return; }
+    // the trailer stays hitched and empties; the Manta slides off the back into the water
+    this.scene.remove(t.model.root); t.type = 'trailer'; t.model = makeVehicle('trailer'); this.scene.add(t.model.root); this.placeVehicle(t);
+    const m = this.spawnVehicle('manta', t.pos.x, t.pos.z, t.yaw); m.slide = { x0: t.pos.x, z0: t.pos.z, y0: t.pos.y + 0.75, x1: act.wp.x, z1: act.wp.z, t: 0 }; m.model.root.position.y = m.slide.y0; this.ui.toast('Manta released!'); audio.coin();
   }
   enterVehicle(c, v) { c.vehicle = v; v.driver = c; c.vel.set(0, 0, 0); c.remote = !!c.waterOnly; if (c.isPlayer) { if (c.remote) this.ui.toast(`Echolocation link: ${VEH[v.type].name}`); if (VEH[v.type].gun2) this.ui.toast('Right mouse / aim button fires the bow machine guns'); } }
   exitVehicle(c) { const v = c.vehicle; if (!v) return; v.driver = null; v.speed = 0; c.vehicle = null; if (c.remote) { c.remote = false; return; } const ex = VEH[v.type].r + 1.4; c.pos.x += Math.cos(v.yaw) * ex; c.pos.z -= Math.sin(v.yaw) * ex; c.pos.y = this.world.ground(c.pos.x, c.pos.z); c.model.root.visible = true; }
@@ -279,8 +282,8 @@ export class Game {
           if (G.spread) _c.set(_c.x + (Math.random() - 0.5) * G.spread, _c.y + (Math.random() - 0.5) * G.spread, _c.z + (Math.random() - 0.5) * G.spread).normalize();
           this.shoot(_b, _c, G.speed, G.g, G.dmg, p, 5, G.blast, 0xffffff, G.size); this.puff(_b.x, _b.y, _b.z, G.dmg > 60 ? 9 : 3, 0xffffff, 2.5, 0.5); audio.shot(G.dmg > 60 ? 'launcher' : 'sniper', 0); this.shake = Math.max(this.shake, G.dmg > 60 ? 0.4 : 0.12);
         }
-        if (inp.take('special') && v.towing) this.unhitch(v);
-        if (inp.take('use')) { const ht = this.hitchTarget(v); if (ht) { v.towing = ht; ht.towedBy = v; this.ui.toast('Trailer hitched. Q (★) unhitches; do it by the water to launch the Manta.'); } else this.exitVehicle(p); }
+        if (inp.take('special') && v.towing) this.tow(v);
+        if (inp.take('use')) { const ht = this.hitchTarget(v); if (ht) { v.towing = ht; ht.towedBy = v; this.ui.toast('Trailer hitched. Tow the Manta to the water to launch it.'); } else this.exitVehicle(p); }
       } else {
         const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
         this.move(p, dt, fx * inp.mz - fz * inp.mx, fz * inp.mz + fx * inp.mx, inp.sprint && !ads && inp.mz > 0, inp.take('jump'));
@@ -342,7 +345,8 @@ export class Game {
     }
     if (p) this.updatePlayer(dt);
     // parked vehicles are solid and only drawn nearby
-    for (const v of this.vehicles) { const dx = v.pos.x - this.camera.position.x, dz = v.pos.z - this.camera.position.z, near = dx * dx + dz * dz < 520 * 520; v.model.root.visible = near; if (!near) continue; const vr = VEH[v.type].r * 0.85; for (const c of this.chars) { if (!c.alive || c.vehicle || c.waterOnly) continue; const cx = c.pos.x - v.pos.x, cz = c.pos.z - v.pos.z, m = vr + c.r * 0.6, d2 = cx * cx + cz * cz; if (d2 < m * m && d2 > 1e-4 && Math.abs(c.pos.y - v.pos.y) < 3) { const d = Math.sqrt(d2); c.pos.x = v.pos.x + cx / d * m; c.pos.z = v.pos.z + cz / d * m; } } }
+    for (const v of this.vehicles) { if (v.slide) { const sl = v.slide; sl.t += dt / 1.5; const k = Math.min(1, sl.t), e = k * k * (3 - 2 * k); v.pos.x = lerp(sl.x0, sl.x1, e); v.pos.z = lerp(sl.z0, sl.z1, e); this.placeVehicle(v); v.model.root.position.y = lerp(sl.y0, v.pos.y, e) + Math.sin(k * Math.PI) * 0.25; v.model.root.rotation.x += (1 - e) * 0.25; if (k >= 1) { v.slide = null; this.puff(v.pos.x, 0.3, v.pos.z, 16, 0xffffff, 3.5, 0.7); } }
+      const dx = v.pos.x - this.camera.position.x, dz = v.pos.z - this.camera.position.z, near = dx * dx + dz * dz < 520 * 520; v.model.root.visible = near; if (!near) continue; const vr = VEH[v.type].r * 0.85; for (const c of this.chars) { if (!c.alive || c.vehicle || c.waterOnly) continue; const cx = c.pos.x - v.pos.x, cz = c.pos.z - v.pos.z, m = vr + c.r * 0.6, d2 = cx * cx + cz * cz; if (d2 < m * m && d2 > 1e-4 && Math.abs(c.pos.y - v.pos.y) < 3) { const d = Math.sqrt(d2); c.pos.x = v.pos.x + cx / d * m; c.pos.z = v.pos.z + cz / d * m; } } }
     // soft separation
     const cs = this.chars; for (let i = 0; i < cs.length; i++) { const a = cs[i]; if (!a.alive || a.vehicle) continue; for (let j = i + 1; j < cs.length; j++) { const b = cs[j]; if (!b.alive || b.vehicle) continue; const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, m = a.r + b.r, d2 = dx * dx + dz * dz; if (d2 < m * m && d2 > 1e-4) { const d = Math.sqrt(d2), push = (m - d) * 0.5; a.pos.x -= dx / d * push; a.pos.z -= dz / d * push; b.pos.x += dx / d * push; b.pos.z += dz / d * push; } } }
     for (let i = cs.length - 1; i >= 0; i--) { const c = cs[i]; this.animate(c, dt); if (!c.alive && c.deadT > 5 && !c.isPlayer && !c.keep) this.remove(c); }

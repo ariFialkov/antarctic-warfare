@@ -164,8 +164,8 @@ export class World {
   coastAt(x, z) { return this.coast[this.idx(x, z)]; }
   h(x, z) {
     let fx = (x - X0) / CELL, fz = (z - Z0) / CELL; fx = clamp(fx, 0, NX - 1.001); fz = clamp(fz, 0, NZ - 1.001);
-    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, H = this.H, o = j * NX + i;
-    return lerp(lerp(H[o], H[o + 1], u), lerp(H[o + NX], H[o + NX + 1], u), v);
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, H = this.H, o = j * NX + i, a = H[o], b = H[o + 1], e = H[o + NX], f = H[o + NX + 1];
+    return u + v <= 1 ? a + (b - a) * u + (e - a) * v : f + (e - f) * (1 - u) + (b - f) * (1 - v); // same two triangles the mesh draws
   }
   ground(x, z) { return Math.max(this.h(x, z), -0.42); }
   isWater(x, z) { return this.h(x, z) < -0.6; }
@@ -295,7 +295,7 @@ export class World {
     for (let i = 0; i < 40; i++) { const a = rng() * 6.283, d = rMin + rng() * (rMax - rMin), px = clamp(x + Math.cos(a) * d, X0 + 40, -X0 - 40), pz = clamp(z + Math.sin(a) * d, Z0 + 40, -Z0 - 40); const p = { x: px, y: 0, z: pz }; if ((allowWater || this.h(px, pz) > 1) && !this.pointBlocked(px, this.h(px, pz) + 1, pz)) return p; }
     return { x, y: 0, z };
   }
-  waterPointNear(x, z, max = 420) { if (this.h(x, z) < -1.5) return { x, y: 0, z }; for (let d = 10; d <= max; d += 10) for (let i = 0; i < 12; i++) { const a = i * 0.5236 + d, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (this.h(px, pz) < -1.6 && Math.abs(px) < -X0 - 40 && Math.abs(pz) < -Z0 - 40) return { x: px, y: 0, z: pz }; } return null; }
+  waterPointNear(x, z, max = 420, depth = -1.6, step = 10) { if (this.h(x, z) < depth) return { x, y: 0, z }; for (let d = step; d <= max; d += step) for (let i = 0; i < 12; i++) { const a = i * 0.5236 + d, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (this.h(px, pz) < depth && Math.abs(px) < -X0 - 40 && Math.abs(pz) < -Z0 - 40) return { x: px, y: 0, z: pz }; } return null; }
   nearestLoc(x, z, filter) { let b = null, bd = 1e9; for (const l of this.locs) { if (filter && !filter(l)) continue; const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; b = l; } } return b; }
   update(dt, cam, focus) {
     this.time += dt; this.waterU.t.value = this.time; this.snowU.t.value = this.time; this.snowU.cam.value.copy(cam.position);

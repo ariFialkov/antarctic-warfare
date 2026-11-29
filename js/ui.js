@@ -163,6 +163,7 @@ export class UI {
       $('btnSpecial').style.opacity = p.specialCd > 0 ? 0.4 : 1;
       if (this.topHtml !== info.top) $('topbar').innerHTML = this.topHtml = info.top; $('objective').textContent = info.objective || '';
       const dm = $('deadmsg'); dm.hidden = !info.dead; if (info.dead) dm.textContent = info.dead;
+      const p2 = $('prompt2'); p2.hidden = !info.prompt2; if (info.prompt2) p2.innerHTML = `<kbd>${g.input.touch ? '★' : 'Q'}</kbd>${info.prompt2}`;
       const pr = $('prompt'); pr.hidden = !info.prompt; if (info.prompt) pr.innerHTML = `<kbd>E</kbd>${info.prompt}`; $('btnUse').style.visibility = info.prompt ? 'visible' : 'hidden'; if (info.prompt) $('btnUse').textContent = info.prompt.split(' ')[0].toUpperCase();
       $('coinsHud').innerHTML = `<span class="coin">${this.p.coins}</span>`; $('crosshair').classList.toggle('foe', !!g.aimEnemy); $('crosshair').style.visibility = p.alive ? 'visible' : 'hidden';
     }

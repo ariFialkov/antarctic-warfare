@@ -16,7 +16,7 @@ export function rollFate(kind) {
   const seed = crypto.getRandomValues(new Uint32Array(1))[0], r = mulberry32(seed);
   if (kind === 'skirmish') { const win = r() < SKIRMISH_WIN; return { kind, seed, win, mult: win ? SKIRMISH_PAY : 0, endT: 130 + r() * 70, margin: 4 + Math.floor(r() * 12), phase: r() * 6.28 }; }
   if (kind === 'br') { let u = r(), place = 0, mult = 0; for (const [p, pr, m] of BR_TABLE) { if (u < pr) { place = p; mult = m; break; } u -= pr; } if (!place) place = 6 + Math.floor(r() * (BR_PLAYERS - 7)); return { kind, seed, place, mult }; }
-  if (kind === 'life') { let u = r(), mult = LIFE_TABLE[LIFE_TABLE.length - 1][0]; for (const [m, pr] of LIFE_TABLE) { if (u < pr) { mult = m; break; } u -= pr; } return { kind, seed, mult }; }
+  if (kind === 'life') { let u = r(), mult = LIFE_TABLE[LIFE_TABLE.length - 1][0]; for (const [m, pr] of LIFE_TABLE) { if (u < pr) { mult = m; break; } u -= pr; } return { kind, seed, mult, pick: r() }; }
   const u = r(); return { kind, seed, crash: u < 0.05 ? 0.35 + r() * 0.6 : Math.min(40, 0.95 / (1 - u)) }; // sortie: loot multiplier at which hunters arrive
 }
 
@@ -173,10 +173,11 @@ export class BRMode {
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
 // =====================================================================================
-// Open World economy. Every life is one round: the hospital fee is the stake (S) and the total the player can
-// earn before being taken down (P) is drawn when the life begins. Earnings are paid as they happen, never beyond P;
-// the reward that reaches P summons an attack that cannot be survived, and the fee is charged on death.
-export const LIFE_TIERS = [25, 50, 100, 250, 500, 1000];
+// Open World economy. Play is a sequence of rounds. Each round draws a hospital bill (the stake, S) and the total the
+// player can earn before that bill lands (P). Earnings are paid as they happen, never beyond P. Dying before P is
+// reached is free and the round carries on; the reward that reaches P summons an attack that cannot be survived,
+// and that death carries the bill.
+export const LIFE_TIERS = [25, 50, 100, 250, 500, 1000], TIER_WEIGHT = [25, 25, 22, 15, 9, 4]; // possible hospital bills and how often each comes up
 export const PAY = { kill: 0.04, battle: 0.3, prop: 0.012, pod: 0.05, wheel: 0.6, machine: 0.15, fish: 0.06 };
 const VPAY = { waddle: 0.12, buggy: 0.15, skiff: 0.12, manta: 0.2, icecrawler: 0.35, rockhopper: 0.3, gentoo: 0.45, mlrs: 0.5, schooner: 0.3, longboat: 0.3, remora: 0.35, corvette: 0.7, cannon: 0.24, mortar: 0.16, tsunami: 0.6, mantaTrailer: 0.2, trailer: 0.06 }; // trade-in value; wrecking pays half
 const SNIPER = { penguins: 'marksman', seals: 'sniper', orcas: 'echo', walrus: 'floegun' };
@@ -198,16 +199,17 @@ export class OpenWorldMode {
       if (l.f === 'seals' || l.f === 'orcas') { for (let i = 0; i < 30; i++) { const a = r() * 6.28, d = l.R + 10 + r() * 60, x = l.x + Math.cos(a) * d, z = l.z + Math.sin(a) * d; if (w.h(x, z) < -1.5) { g.spawnVehicle('manta', x, z, a).f = l.f; break; } } }
     }
     this.round = pr.round;
-    if (this.round && this.round.fated) { const fee = this.round.S; this.settle(); g.ui.toast(`You were taken down while you were away. Hospital fee −${fee}.`); } // closing the game mid-attack does not dodge the bill
+    if (this.round && this.round.fated) { const fee = this.round.S; this.settle(); g.ui.toast(`You were taken down while you were away. Hospital bill −${fee}.`); } // closing the game mid-attack does not dodge the bill
     else if (!this.round) this.newRound();
     this.newMission(); g.ui.toast(`Welcome to ${w.nearestLoc(s.x, s.z).name}, ${pr.name}. Earn coins any way you like. Stay alive.`);
   }
   dispose() { this.savePos(); }
   savePos() { const p = this.game.player; if (p && p.alive) { this.profile.pos = { x: p.pos.x, z: p.pos.z }; this.save(); } }
   // ----- the round -----
-  newRound() {
-    const pr = this.profile; pr.round = null; const can = LIFE_TIERS.filter(t => t <= Math.max(this.spendable ? this.spendable() : this.wallet.coins, LIFE_TIERS[0])); let S = pr.tier || 100; if (!can.includes(S)) S = can[can.length - 1];
-    const f = rollFate('life'); pr.round = this.round = { S, P: Math.max(1, Math.round(S * f.mult)), earned: 0, fated: false, seed: f.seed }; this.fate = null; this.playerEvade = 1.5; this.save();
+  newRound() { // the bill for this round is drawn at random from the tiers the player can cover
+    const pr = this.profile; pr.round = null; const cap = Math.max(this.spendable ? this.spendable() : this.wallet.coins, LIFE_TIERS[0]), f = rollFate('life');
+    let tot = 0; LIFE_TIERS.forEach((t, i) => { if (t <= cap) tot += TIER_WEIGHT[i]; }); let u = f.pick * tot, S = LIFE_TIERS[0]; for (let i = 0; i < LIFE_TIERS.length; i++) { if (LIFE_TIERS[i] > cap) break; S = LIFE_TIERS[i]; if (u < TIER_WEIGHT[i]) break; u -= TIER_WEIGHT[i]; }
+    pr.round = this.round = { S, P: Math.max(1, Math.round(S * f.mult)), earned: 0, fated: false, seed: f.seed }; this.fate = null; this.playerEvade = 1.5; this.save();
   }
   earn(frac, label) {
     const r = this.round, g = this.game; if (!r || r.fated || !g.player.alive) return 0;
@@ -234,7 +236,6 @@ export class OpenWorldMode {
     for (const h of this.fate ? this.fate.hunters : []) { h.ai.forced = null; h.ai.passive = true; h.floorHp = 0; h.gone = 5; }
     this.fate = null; this.mission = null; this.fishing = null; g.beacon.visible = false; this.respawnT = 5.5; this.newRound();
   }
-  setTier(v) { this.profile.tier = v; this.save(); }
   sellFish() { const n = this.profile.fish || 0; let sum = 0; for (let i = 0; i < n && !this.round.fated; i++) { sum += this.earn(PAY.fish, 'Fresh fish sold'); this.profile.fish--; } this.save(); return sum; }
   garrison(l) {
     const g = this.game, n = 2 + l.size * 2;
@@ -242,10 +243,6 @@ export class OpenWorldMode {
   }
   squad(faction, x, z, n, home, team) { const out = []; if (faction === 'orcas' && !this.game.world.waterPointNear(x, z, 140)) faction = this.faction === 'seals' ? 'penguins' : 'seals'; for (let i = 0; i < n; i++) { const p = this.game.world.landPointNear(x, z, 0, 8, Math.random, true); const c = this.game.spawn({ faction, team: team || faction, x: p.x, z: p.z, home: home || { x, z, r: 25 } }); out.push(c); } return out; }
   filterDamage(v, amt, a) { if (v.ai && a && a.ai) return amt * 0.5; if (v.isPlayer && !this.fate) return amt * 0.6; return amt; }
-  vetoDeath(v) { // nobody dies before their round has paid out in full
-    if (!v.isPlayer || this.fate) return false;
-    v.hp = v.maxHp * 0.4; v.inv = 1.6; this.game.ui.toast('SECOND WIND! Blubber reserves kicked in'); this.game.puff(v.pos.x, v.pos.y + 1, v.pos.z, 12, 0x5cf2a8, 2.5, 0.5); audio.coin(); return true;
-  }
   newMission() {
     const g = this.game, w = g.world, p = g.player.pos, wet = g.player.waterOnly; let r = Math.random(); if (wet && r >= 0.55 && r < 0.8) r = 0.9;
     const far = (f) => { const c = w.locs.filter(l => f(l) && (!wet || l.arch || l.coastal) && dist2(l, p) > 160 && dist2(l, p) < 900); return c.length ? pick(c) : null; };
@@ -259,7 +256,9 @@ export class OpenWorldMode {
   completeMission() { const m = this.mission; this.mission = null; this.earn(m.reward, 'Mission complete!'); if (!this.round.fated) this.newMission(); }
   onKill(v, k) {
     const g = this.game;
-    if (v.isPlayer) { this.settle(); return; }
+    if (v.isPlayer) { // going down before the round has paid out is free: the medics cover it and the round carries on
+      if (this.round.fated) this.settle(); else { this.lastLife = { fee: 0, earned: this.round.earned }; this.fishing = null; this.respawnT = 5.5; }
+      return; }
     if (k && k.isPlayer && v.team !== 'hunters') { this.profile.stats.kills++; const m = this.mission; this.earn(PAY.kill, `${v.name} down`); if (!this.round.fated && m && m === this.mission) { if (m.type === 'bounty' && ++m.done >= m.n) this.completeMission(); else if (m.type === 'raid' && v.tag === m.loc.id && ++m.done >= m.n) this.completeMission(); } }
     if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('⚔ Battle won! The line holds.'); this.battle = null; this.earn(PAY.battle, 'Battle bonus'); }
   }
@@ -285,7 +284,7 @@ export class OpenWorldMode {
   }
   update(dt) {
     const g = this.game, w = g.world, p = g.player; this.t += dt;
-    if (!p.alive) { this.respawnT -= dt; if (this.respawnT <= 0) { const l = w.nearestLoc(p.pos.x, p.pos.z, l => l.f === this.faction) || w.locById[FACTIONS[this.faction].home]; revive(g, p, l.board.x, l.board.z + 7); g.ui.toast(`Patched up at ${l.name}. Hospital fee −${this.lastLife.fee}.`); this.newMission(); } }
+    if (!p.alive) { this.respawnT -= dt; if (this.respawnT <= 0) { const l = w.nearestLoc(p.pos.x, p.pos.z, l => l.f === this.faction) || w.locById[FACTIONS[this.faction].home]; revive(g, p, l.board.x, l.board.z + 7); g.ui.toast(this.lastLife.fee ? `Patched up at ${l.name}. Hospital bill −${this.lastLife.fee}.` : `Patched up at ${l.name}. No charge this time.`); if (!this.mission) this.newMission(); } }
     const f = this.fate;
     if (f && p.alive) { f.t += dt; for (const c of f.hunters) c.dmgMul = 0.8 + f.t * 0.3;
       if (f.kind === 'barrage') { f.shell -= dt; if (f.shell <= 0) { f.shell = 1.5; g.callStrike({ x: p.pos.x + p.vel.x * 0.8, y: p.pos.y, z: p.pos.z + p.vel.z * 0.8 }, null, 5, 7, 1.1, 55); } }
@@ -310,9 +309,9 @@ export class OpenWorldMode {
     if (p.alive) { if (p.vehicle) prompt = g.hitchTarget(p.vehicle) ? 'Hitch trailer' : p.remote ? 'Unlink' : 'Exit vehicle'; else if (nv) prompt = p.waterOnly ? 'Link: ' + VEHICLES[nv.type].name : VEHICLES[nv.type].fixed ? 'Man the gun' : nv.f && this.rel(nv.f, this.faction) ? 'Steal ' + VEHICLES[nv.type].name : 'Drive'; else if (this.fishSpot() && !this.fate) prompt = this.fishing ? null : 'Fish'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board';
       if (p.vehicle && p.vehicle.towing) prompt2 = g.towAction(p.vehicle).kind === 'release' ? 'Release Manta into the water' : 'Unhitch trailer'; else { const o = this.tradeOffer(); if (o) prompt2 = `Trade in ${o.name} (+${o.amt})`; } }
     const stolen = p.vehicle && p.vehicle.f && this.rel(p.vehicle.f, this.faction) && !p.remote;
-    return { top: `<span>💰 +${r.earned} this life</span><span>🏥 fee ${r.S}</span>${this.profile.fish ? `<span>🐟 ${this.profile.fish}</span>` : ''}`,
+    return { top: `<span>💰 +${r.earned} since last bill</span>${this.profile.fish ? `<span>🐟 ${this.profile.fish}</span>` : ''}`,
       objective: this.fate ? '⚠ You are being hunted. There is nowhere to run.' : this.fishing ? 'Fishing… hold still' : stolen ? `Stolen ${VEHICLES[p.vehicle.type].name}: drive it to one of your faction's towns to trade it in` : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '',
-      dead: !p.alive ? `WASTED · Hospital fee −${this.lastLife ? this.lastLife.fee : 0} · back in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt, prompt2, locked: !!this.fate && p.alive };
+      dead: !p.alive ? (this.lastLife && this.lastLife.fee ? `WASTED · Hospital bill −${this.lastLife.fee}` : 'KNOCKED OUT · Hospital bill: free this time') + ` · back in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt, prompt2, locked: !!this.fate && p.alive };
   }
   markers() { const out = []; if (this.mission && this.mission.loc) out.push({ x: this.mission.loc.x, z: this.mission.loc.z, col: '#ffd23a' }); if (this.battle) out.push({ x: this.battle.x, z: this.battle.z, col: '#ff4a4a' }); return out; }
 }

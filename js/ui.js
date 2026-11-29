@@ -41,7 +41,7 @@ export class UI {
   showSlots() {
     const s = store.data.slots;
     this.html(`<div class="screen center"><div class="card wide"><div class="row"><h2 class="grow">🗺️ Open World</h2><button class="btn sm ghost" data-act="menu">Back</button></div><p class="muted">Pick a character to continue their story, or enlist a new one. Three save slots, stored on this device.</p><div class="slots">${s.map((p, i) => p
-      ? `<div class="slot full" style="border-color:${FACTIONS[p.faction].css}"><span style="font-size:34px">${EMOJI[p.faction]}</span><b>${esc(p.name)}</b><span class="muted">${FACTIONS[p.faction].name} · ${CLASSES[p.faction].find(c => c.id === p.cls).name}</span><span class="muted">${p.stats.kills} takedowns · ${p.stats.banked} earned</span>${owes(p) ? `<span class="muted" style="color:#c9620a">Life in progress · hospital bill ${owes(p)} outstanding</span>` : ''}<span class="grow"></span><div class="row"><button class="btn sm grow" data-act="slot" data-i="${i}">Play</button><button class="btn sm ghost" data-act="del" data-i="${i}">Delete</button></div></div>`
+      ? `<div class="slot full" style="border-color:${FACTIONS[p.faction].css}"><span style="font-size:34px">${EMOJI[p.faction]}</span><b>${esc(p.name)}</b><span class="muted">${FACTIONS[p.faction].name} · ${CLASSES[p.faction].find(c => c.id === p.cls).name}</span><span class="muted">${p.stats.kills} takedowns · ${p.stats.banked} earned</span>${owes(p) ? `<span class="muted" style="color:#c9620a">Round in progress · hospital bill ${owes(p)} pending</span>` : ''}<span class="grow"></span><div class="row"><button class="btn sm grow" data-act="slot" data-i="${i}">Play</button><button class="btn sm ghost" data-act="del" data-i="${i}">Delete</button></div></div>`
       : `<button class="slot" data-act="new" data-i="${i}"><span style="font-size:34px">＋</span><b>Empty slot</b><span class="muted">Enlist a new character</span></button>`).join('')}</div></div></div>`);
   }
   act_slot(d) { store.data.active = +d.i; store.save(); this.game.start(new OpenWorldMode({ profile: store.profile, wallet: this.p, save: () => store.save(), spendable: () => store.spend(store.profile) })); }
@@ -122,16 +122,13 @@ export class UI {
     const p = g.player.pos; c.fillStyle = '#ff3a4a'; c.strokeStyle = '#fff'; c.beginPath(); c.arc(X(p.x), Z(p.z), 7, 0, 6.3); c.fill(); c.stroke();
   }
   openBoard(mode, loc) {
-    const p = this.p, r = mode.round, fish = mode.profile.fish || 0, tier = mode.profile.tier || r.S;
+    const p = this.p, r = mode.round, fish = mode.profile.fish || 0;
     this.boardMode = mode; this.boardLoc = loc;
     this.open('board', `<div class="overlay"><div class="card"><h2>📋 ${esc(loc.name)} Mission Board</h2><p class="muted">${loc.kind} · ${FACTIONS[loc.f].name} · Balance <span class="coin">${p.coins}</span></p>
-      <p>Earned this life: <b class="coin">${r.earned}</b>. If you go down, the field hospital bills you <b>${r.S}</b> coins.</p>
-      <h3 style="margin-top:12px">Contract tier <span class="muted">(from your next life)</span></h3><p class="muted">Higher tiers pay more for everything you do, and the hospital charges more when you fall.</p>
-      <div class="tabs">${LIFE_TIERS.map(v => `<button class="opt ${v === tier ? 'on' : ''}" data-act="tier" data-v="${v}" ${v > Math.max(store.spend(mode.profile), LIFE_TIERS[0]) ? 'disabled style="opacity:.4"' : ''}><b>${v}</b></button>`).join('')}</div>
-      <h3>Ways to earn</h3><p class="muted">Take down hostiles, win battles, finish missions, wreck enemy vehicles, guns, supplies and landmarks, steal enemy vehicles and trade them in at one of your towns, and sell fish here.</p>
+      <p>Earned since your last hospital bill: <b class="coin">${r.earned}</b>.</p><p class="muted">Getting knocked out is usually free: the medics patch you up and send you back. Every so often a bill lands instead, and its size varies (${LIFE_TIERS[0]} to ${LIFE_TIERS[LIFE_TIERS.length - 1]} coins). The bigger the bill coming, the more everything pays in the meantime.</p>
+      <h3 style="margin-top:12px">Ways to earn</h3><p class="muted">Take down hostiles, win battles, finish missions, wreck enemy vehicles, guns, supplies and landmarks, steal enemy vehicles and trade them in at one of your towns, and sell fish here.</p>
       <div class="row"><button class="btn ghost" data-act="resume">Back to it</button><span class="grow"></span><button class="btn orange" data-act="sellfish" ${fish ? '' : 'disabled'}>🐟 Sell ${fish} fish</button></div></div></div>`, true);
   }
-  act_tier(d) { this.boardMode.setTier(+d.v); this.openBoard(this.boardMode, this.boardLoc); }
   act_sellfish() { const v = this.boardMode.sellFish(); this.act_resume(); if (v) this.toast(`Sold your catch for ${v} coins`); }
   act_codex(d) {
     const f = (d && d.f) || 'penguins';
@@ -150,7 +147,7 @@ export class UI {
   act_inv() { const s = store.data.settings; s.invertY = !s.invertY; store.save(); this.act_settings(); }
   act_info() {
     this.html(`<div class="overlay"><div class="card"><h2>ℹ How it works</h2><p>Antarctic Warfare is an action game wrapped around a <b>game of chance</b>. Coins are play money with no cash value.</p><p>The result of every staked round is drawn at random <b>before</b> the round starts. Your play changes how the battle looks and feels, not who wins. Other "players" are simulated.</p>
-      <table class="table"><tr><td>Skirmish: chance of victory</td><td>${(SKIRMISH_WIN * 100).toFixed(1)}% · pays ${SKIRMISH_PAY}×</td></tr>${BR_TABLE.map(([p, pr, m]) => `<tr><td>Battle Royale: finish #${p}</td><td>${(pr * 100).toFixed(0)}% · pays ${m}×</td></tr>`).join('')}<tr><td>Open World: each life</td><td>The hospital fee is the stake. The total you can earn before enemies take you down is drawn when the life starts: ${LIFE_TABLE.map(([m, pr]) => `${m}× (${Math.round(pr * 100)}%)`).join(', ')}. About 95% return. You cannot be killed before that total is reached, and you cannot leave once the final attack begins. Once a life has earned anything its fee is owed: it is held back from your spendable balance, and deleting the character settles it.</td></tr></table>
+      <table class="table"><tr><td>Skirmish: chance of victory</td><td>${(SKIRMISH_WIN * 100).toFixed(1)}% · pays ${SKIRMISH_PAY}×</td></tr>${BR_TABLE.map(([p, pr, m]) => `<tr><td>Battle Royale: finish #${p}</td><td>${(pr * 100).toFixed(0)}% · pays ${m}×</td></tr>`).join('')}<tr><td>Open World: each round</td><td>A hospital bill of ${LIFE_TIERS.join(', ')} coins is drawn at random (never more than you can cover), along with the total you can earn before it lands: ${LIFE_TABLE.map(([m, pr]) => `${m}× the bill (${Math.round(pr * 100)}%)`).join(', ')}. About 95% return. Getting knocked out before that total is reached costs nothing. The reward that reaches it brings an attack you cannot survive, and that knockout carries the bill; you cannot leave once it begins. Once a round has earned anything its bill is owed: it is held back from your spendable balance, and deleting the character settles it.</td></tr></table>
       <div class="gap"></div><button class="btn" data-act="menu">Got it</button></div></div>`);
   }
 

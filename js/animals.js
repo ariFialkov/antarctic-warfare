@@ -152,7 +152,7 @@ function buildOrca(faction, cls, ac) {
   blade(r, [0, 0.54, -0.08], [0, 1, -0.32], big ? 1.2 : 0.82, [0.5, 0.48, 0.4, 0.3, 0.2, 0.06], 0.07, [0, 0, 1], one('body'), p => p.set(0x14171f));
   r.prim('sph', 0x0a0c10, 'head', 0, 0.52, 0.98, 0.1, 0.03, 0.08);
   // harness and back mount
-  r.prim('torus', ac, 'body', 0, 0.1, 0.42, 0.91, 1.01, 1.6).prim('torus', DARK, 'body', 0, 0.1, 0.06, 0.92, 1.02, 1.3).prim('box', DARK, 'body', 0, 0.59, 0.26, 0.5, 0.1, 0.56).prim('cyl8', STEEL, 'body', 0, 0.66, 0.3, 0.36, 0.1, 0.36).prim('cyl8', DARK, 'mount', 0, 0.74, 0.3, 0.2, 0.14, 0.2).prim('box', STEEL, 'mount', -0.13, 0.84, 0.3, 0.04, 0.16, 0.2).prim('box', STEEL, 'mount', 0.13, 0.84, 0.3, 0.04, 0.16, 0.2);
+  r.prim('torus', ac, 'body', 0, 0.1, 0.42, 0.91, 1.01, 1.6).prim('torus', DARK, 'body', 0, 0.1, 0.06, 0.92, 1.02, 1.3).prim('box', DARK, 'body', 0, 0.59, 0.26, 0.5, 0.1, 0.56).prim('cyl8', STEEL, 'body', 0, 0.66, 0.3, 0.36, 0.1, 0.36).prim('torus', 0x8a96a8, 'body', 0, 0.72, 0.3, 0.5, 0.5, 1.6, Math.PI / 2).prim('torus', DARK, 'mount', 0, 0.9, 0.3, 0.3, 0.3, 1.2, 0, Math.PI / 2).prim('cyl8', DARK, 'mount', 0, 0.74, 0.3, 0.2, 0.14, 0.2).prim('box', STEEL, 'mount', -0.13, 0.84, 0.3, 0.04, 0.16, 0.2).prim('box', STEEL, 'mount', 0.13, 0.84, 0.3, 0.04, 0.16, 0.2);
   if (big) r.prim('dome', STEEL, 'head', 0, 0.2, 1.12, 0.76, 0.5, 0.8, -0.3).prim('box', 0x8a96a8, 'head', 0, 0.42, 1.36, 0.3, 0.04, 0.2, 0.5).prim('box', STEEL, 'chest', 0.4, 0.25, 0.55, 0.06, 0.4, 0.6, 0, 0, -0.35).prim('box', STEEL, 'chest', -0.4, 0.25, 0.55, 0.06, 0.4, 0.6, 0, 0, 0.35).prim('torus', 0xe0b34a, 'tail2', 0, 0.1, -1.3, 0.3, 0.38, 3).prim('sph', 0xe0b34a, 'fluke', 0, 0.1, -1.72, 1.2, 0.1, 0.34);
   if (cls === 'gunner') r.prim('box', OLIVE, 'body', 0.33, 0.56, 0.2, 0.2, 0.2, 0.34, 0, 0, -0.5).prim('box', OLIVE, 'body', -0.33, 0.56, 0.2, 0.2, 0.2, 0.34, 0, 0, 0.5).prim('torus', 0xc9a13a, 'body', 0.2, 0.62, 0.3, 0.4, 0.4, 1.4, 0.4, 1.2);
   if (cls === 'echo') r.prim('dome', 0x5ce8ff, 'head', 0, 0.42, 0.9, 0.3, 0.26, 0.3).prim('cyl8', STEEL, 'head', 0.14, 0.62, 0.84, 0.02, 0.5, 0.02).prim('sphL', RED, 'head', 0.14, 0.88, 0.84, 0.05).prim('torus', 0x5ce8ff, 'head', 0, 0.1, 1.1, 0.74, 0.8, 0.8);
@@ -181,8 +181,8 @@ export function makeChar(faction, cls) {
 function drive(m, c, dt) {
   const s = m.st, sp = c.vehicle ? 0 : Math.hypot(c.vel.x, c.vel.z);
   s.move = damp(s.move, Math.min(1.25, sp / 5), 9, dt); s.prone = damp(s.prone, c.sliding && c.alive ? 1 : 0, 7, dt); s.swim = damp(s.swim, c.swim ? 1 : 0, 5, dt); s.dead = damp(s.dead, c.alive ? 0 : 1, 6, dt);
-  s.aim = damp(s.aim, clamp(c.pitch, -0.9, 0.9), 16, dt); s.phase += dt * (2.4 + sp * (m.kind === 'biped' ? 1.15 : 0.7)); s.flinch = c.flash;
-  if (s.yaw == null) s.yaw = c.yaw; let dy = (c.yaw - s.yaw) % 6.2832; if (dy > Math.PI) dy -= 6.2832; if (dy < -Math.PI) dy += 6.2832; s.yaw = c.yaw; if (dt > 1e-4) s.lean = damp(s.lean, clamp(dy / dt * 0.14, -1, 1), 5, dt);
+  s.aim = damp(s.aim, clamp(c.pitch, -0.9, 0.9), 16, dt); s.phase += dt * (2.4 + sp * (m.kind === 'biped' ? 1.15 : 0.7)) * (c.back ? -1 : 1); s.flinch = c.flash; s.tw = damp(s.tw || 0, c.twist || 0, 18, dt);
+  const by = c.bodyYaw == null ? c.yaw : c.bodyYaw; if (s.yaw == null) s.yaw = by; let dy = (by - s.yaw) % 6.2832; if (dy > Math.PI) dy -= 6.2832; if (dy < -Math.PI) dy += 6.2832; s.yaw = by; if (dt > 1e-4) s.lean = damp(s.lean, clamp(dy / dt * 0.14, -1, 1), 5, dt);
   s.blinkT -= dt; if (s.blinkT < 0) { s.blinkT = 2 + Math.random() * 4; s.blink = 0.13; } s.blink -= dt; m.B.eyes.scale.y = s.blink > 0 || !c.alive ? 0.12 : 1;
   s.rl = damp(s.rl || 0, c.reload > 0 && c.alive ? 1 : 0, 9, dt);
   s.sw = c.swing > 0 ? Math.sin((1 - c.swing / 0.28) * Math.PI) : damp(s.sw, 0, 14, dt);
@@ -210,8 +210,9 @@ const ANIM = {
     B.hips.position.y = k.hipY + up * Math.abs(sw) * 0.05 * mv - H * k.drop - s.swim * k.swimDrop + s.swim * Math.sin(time * 2 + m.seed) * 0.03 - D * 0.1;
     B.hips.rotation.set(H * k.tilt + up * mv * 0.1 + s.flinch * 0.1 + seat * 0.25, up * sw * 0.1 * mv, up * sw * 0.15 * mv - s.lean * 0.22 * up + D * 1.45);
     B.hips.scale.setScalar(1 + s.flinch * 0.05);
-    B.spine.rotation.set(-s.aim * 0.14 * up + Math.sin(time * 1.7 + m.seed) * 0.015, 0, -up * sw * 0.07 * mv);
-    B.chest.rotation.set(-s.aim * 0.2 * up - c.recoil * 0.05, 0, -up * sw * 0.05 * mv);
+    const tw = s.tw * up * (1 - D);
+    B.spine.rotation.set(-s.aim * 0.14 * up + Math.sin(time * 1.7 + m.seed) * 0.015, tw * 0.45, -up * sw * 0.07 * mv);
+    B.chest.rotation.set(-s.aim * 0.2 * up - c.recoil * 0.05, tw * 0.55, -up * sw * 0.05 * mv);
     const look = (1 - Math.min(1, mv)) * up * (1 - D);
     B.head.rotation.set(-H * k.tilt * 0.78 - s.aim * 0.3 * up + D * 0.4 + Math.sin(ph * 2) * 0.035 * mv * up * k.bob + Math.sin(time * 0.9 + m.seed) * 0.03 * look, Math.sin(time * 0.6 + m.seed * 3) * 0.32 * look, -up * sw * 0.06 * mv + s.lean * 0.15);
     for (const [b, off] of [[B.footL, 0], [B.footR, Math.PI]]) { const f = Math.sin(ph + off), r = b.userData.rest; b.rotation.x = -up * f * 0.5 * mv + pad * (1.05 + Math.sin(ph * 1.6 + off) * 0.5 * Math.max(mv, 0.25)) + D * 0.6; b.position.y = r.y + up * Math.max(0, f) * 0.09 * mv; b.position.z = r.z + up * f * 0.13 * mv; }
@@ -225,8 +226,9 @@ const ANIM = {
     const B = m.B, s = m.st, k = m.cfg, D = s.dead, S = s.swim, L = (1 - S) * (1 - D * 0.85), mv = s.move, ph = s.phase, gal = Math.sin(ph) * Math.min(1, mv) * L, pm = Math.max(mv, 0.2);
     B.pelvis.position.y = k.y0 + Math.abs(Math.sin(ph)) * 0.07 * mv * L - S * 0.05 + S * Math.sin(time * 2 + m.seed) * 0.02 - D * 0.04;
     B.pelvis.rotation.set(gal * 0.16 + s.flinch * 0.08, S * Math.sin(ph) * 0.1 * mv, -s.lean * 0.2 + D * 1.4); B.pelvis.scale.setScalar(1 + s.flinch * 0.05);
-    B.lumbar.rotation.set(-0.5 * L - gal * 0.2 + Math.sin(time * 1.6 + m.seed) * 0.012, -S * Math.sin(ph - 0.8) * 0.14 * mv, 0);
-    B.thorax.rotation.set(-0.55 * L + gal * 0.14 - s.aim * 0.18 * L - c.recoil * 0.04, -S * Math.sin(ph - 1.6) * 0.08 * mv, 0);
+    const tw = s.tw * (1 - D);
+    B.lumbar.rotation.set(-0.5 * L - gal * 0.2 + Math.sin(time * 1.6 + m.seed) * 0.012, -S * Math.sin(ph - 0.8) * 0.14 * mv + tw * 0.4, 0);
+    B.thorax.rotation.set(-0.55 * L + gal * 0.14 - s.aim * 0.18 * L - c.recoil * 0.04, -S * Math.sin(ph - 1.6) * 0.08 * mv + tw * 0.6, 0);
     const look = (1 - Math.min(1, mv)) * (1 - D);
     B.neck.rotation.set(0.3 * L - s.aim * 0.2, Math.sin(time * 0.55 + m.seed * 2) * 0.22 * look, 0);
     B.head.rotation.set(0.72 * L - s.aim * 0.25 - S * 0.1 + D * 0.3 + Math.sin(time * 0.8 + m.seed) * 0.03 * look, Math.sin(time * 0.55 + m.seed * 2) * 0.25 * look, s.lean * 0.1);
@@ -238,12 +240,12 @@ const ANIM = {
     hands(m, c, D * 0.8, gal * 0.1);
   },
   orca(m, c, dt, time) {
-    const B = m.B, s = m.st, D = s.dead, mv = Math.max(s.move, 0.12), ph = s.phase, w = (o, a) => Math.sin(ph + o) * a * mv, tw = s.sw;
+    const B = m.B, s = m.st, D = s.dead, mv = Math.max(s.move, 0.12), ph = s.phase, w = (o, a) => Math.sin(ph + o) * a * mv, tw = s.sw, gy = s.tw * (1 - D), ca = Math.cos(gy);
     B.body.position.y = 0.1 + Math.sin(time * 1.4 + m.seed) * 0.035 + w(0, 0.03) - D * 0.1;
-    B.body.rotation.set(-s.aim * 0.22 + w(0.2, 0.04) + s.flinch * 0.05, -tw * 0.45, -s.lean * 0.4 + D * 3.0); B.body.scale.setScalar(1 + s.flinch * 0.04);
+    B.body.rotation.set(-s.aim * 0.22 * Math.max(0, ca) + w(0.2, 0.04) + s.flinch * 0.05, -tw * 0.45, -s.lean * 0.4 + D * 3.0); B.body.scale.setScalar(1 + s.flinch * 0.04);
     B.chest.rotation.set(-w(-0.6, 0.05) - s.aim * 0.1, s.lean * 0.12, 0); B.head.rotation.set(-w(-1.2, 0.05) - s.aim * 0.14, s.lean * 0.18 + Math.sin(time * 0.5 + m.seed) * 0.05, 0);
     B.lumbar.rotation.set(w(0.9, 0.12), -s.lean * 0.25 + tw * 0.7, 0); B.tail1.rotation.set(w(1.7, 0.22), -s.lean * 0.3 + tw * 0.8, 0); B.tail2.rotation.set(w(2.5, 0.3), -s.lean * 0.3 + tw * 0.6, 0); B.fluke.rotation.set(w(3.3, 0.42), 0, 0);
     const pf = Math.sin(time * 1.1 + m.seed) * 0.12; B.pecL.rotation.set(0.1 + w(1, 0.1), 0, 0.12 + pf + s.lean * 0.4); B.pecR.rotation.set(0.1 + w(1, 0.1), 0, -0.12 - pf + s.lean * 0.4);
-    B.mount.rotation.set(0, 0, 0); const g = m.gun, k = m.cfg; g.position.set(k.gun[0], k.gun[1], k.gun[2] - c.recoil * 0.1); g.rotation.set(-s.aim - B.body.rotation.x + (m.melee ? 0.6 : 0), 0, 0); g.visible = !m.melee || true;
+    B.mount.rotation.set(0, gy, 0); const g = m.gun, k = m.cfg; g.position.set(k.gun[0], k.gun[1], k.gun[2] - c.recoil * 0.1); g.rotation.set(-s.aim - B.body.rotation.x * ca + (m.melee ? 0.6 : 0), 0, 0); g.visible = !m.melee || true;
   },
 };

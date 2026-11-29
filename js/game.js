@@ -361,10 +361,20 @@ export class Game {
   animate(c, dt) {
     const m = c.model; c.recoil = Math.max(0, c.recoil - dt * 9); c.swing = Math.max(0, c.swing - dt); c.flash = Math.max(0, c.flash - dt * 6);
     if (!c.alive) c.deadT += dt;
+    // The body follows the way the animal is travelling while the head and weapon stay on the aim. Orcas carry the
+    // weapon on a ring mount that can face any way; penguins and seals twist at the waist, and step backwards rather
+    // than turn their back on the target.
+    if (c.bodyYaw == null) c.bodyYaw = c.yaw;
+    if (c.vehicle || !c.alive) { if (c.vehicle) c.bodyYaw = c.yaw; }
+    else { const sp = Math.hypot(c.vel.x, c.vel.z), orca = c.model.kind === 'orca', max = orca ? 9 : c.sliding || (c.swim && c.model.kind === 'biped') ? 0 : c.model.kind === 'seal' ? 0.75 : 1.0; let tgt = orca ? c.bodyYaw : c.yaw; c.back = false;
+      if (sp > (orca ? 1.2 : 0.8)) { let md = Math.atan2(c.vel.x, c.vel.z), rel = angDiff(md, c.yaw); if (!orca && Math.abs(rel) > 1.9) { md += Math.PI; rel = angDiff(md, c.yaw); c.back = true; } tgt = orca ? md : c.yaw + clamp(rel, -max, max); }
+      c.bodyYaw += angDiff(tgt, c.bodyYaw) * Math.min(1, dt * (orca ? 4.5 : 9));
+      if (!orca) { const tw = angDiff(c.yaw, c.bodyYaw); if (Math.abs(tw) > max) c.bodyYaw = c.yaw - Math.sign(tw) * max; } }
+    c.twist = angDiff(c.yaw, c.bodyYaw);
     m.animate(c, dt, this.time);
     if (c.vehicle && !c.remote) { const s = VEH[c.vehicle.type].seat; m.root.visible = s > -5; m.root.position.set(c.pos.x, c.pos.y + s, c.pos.z); }
     else m.root.position.set(c.pos.x, c.pos.y - (c.alive ? 0 : Math.max(0, c.deadT - 3) * 0.6), c.pos.z);
-    m.root.rotation.y = c.yaw;
+    m.root.rotation.y = c.bodyYaw;
   }
   frame(dt) {
     dt = Math.min(dt, 0.05); const w = this.world;

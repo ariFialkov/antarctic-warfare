@@ -7,6 +7,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { FACTIONS, CLASSES, VEHICLES, mulberry32, clamp, lerp, pick } from './data.js';
 import { audio } from './audio.js';
+import { Kit, bakedMat } from './kit.js';
 
 export const BR_TABLE = [[1, 0.05, 8], [2, 0.06, 4], [3, 0.08, 2], [4, 0.07, 1], [5, 0.07, 1]]; // place, probability, payout multiplier
 export const LIFE_TABLE = [[0.28, 0.35], [0.6, 0.25], [1, 0.2], [1.5, 0.1], [2.5, 0.06], [4, 0.03], [8, 0.01]]; // Open World life: earnings as a multiple of the hospital fee, probability (expected 0.948)
@@ -25,6 +26,11 @@ function revive(g, c, x, z) {
   c.alive = true; c.hp = c.maxHp; c.pos.set(x, g.world.ground(x, z), z); c.vel.set(0, 0, 0); c.deadT = 0; c.inv = 2.5; c.reload = 0; c.model.reset(); c.model.root.visible = true;
   for (const w of c.weapons) w.ammo = w.def.mag;
 }
+// floating objectives for fights on the water
+function buoyMesh() { const k = new Kit(); k.p('cyl', 0xff8a1f, 0, 0.45, 0, 2.3, 1.1, 2.3).p('taper', 0xffffff, 0, 1.55, 0, 1.7, 1.2, 1.7).p('cyl6', 0x6c7a8c, 0, 3.2, 0, 0.16, 2.4, 0.16).p('dome', 0x35d0c0, 0, 4.3, 0, 1.4, 1, 1.4).p('sphL', 0xfff0a8, 0, 4.9, 0, 0.5).p('cyl', 0x1c2030, 0, 0.95, 0, 2.45, 0.18, 2.45); return k.bake(bakedMat); }
+function bargeMesh() { const k = new Kit(); k.p('rbox', 0x8a5a36, 0, 0.35, 0, 5, 1.1, 9).p('box', 0x5e3b22, 0, 0.95, 0, 4.4, 0.15, 8.4).p('rbox', 0xd9c49a, -1, 1.65, 1.5, 1.6, 1.3, 1.6).p('rbox', 0x35d0c0, 1, 1.55, -1, 1.5, 1.1, 1.5).p('rbox', 0xd9433b, -0.8, 1.55, -2.6, 1.4, 1.1, 1.4).p('rbox', 0xf2c230, 0.9, 1.6, 2.9, 1.3, 1.2, 1.3).p('cyl6', 0x6c7a8c, 0, 2.7, -3.9, 0.14, 3.4, 0.14).p('box', 0xffffff, 0.65, 4, -3.9, 1.2, 0.7, 0.06); return k.bake(bakedMat); }
+function ringMesh(r) { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.3, 6, 48), new THREE.MeshBasicMaterial({ color: 0xffffff })); m.rotation.x = Math.PI / 2; return m; }
+const TEAM_COL = { A: 0x3aa0ff, B: 0xff4a4a, null: 0xffffff }, TEAM_CSS = { A: '#3aa0ff', B: '#ff4a4a', null: '#ffd23a' };
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const ENEMY_OF = { penguins: ['seals', 'orcas', 'walrus'], seals: ['penguins', 'orcas', 'walrus'], orcas: ['penguins', 'seals', 'walrus'] };
 
@@ -34,14 +40,15 @@ export class SkirmishMode {
   start() {
     const g = this.game, w = g.world, r = Math.random;
     this.enemyF = pick(ENEMY_OF[this.faction]); const wet = this.faction === 'orcas' || this.enemyF === 'orcas'; // orcas fight where there are canals
-    const loc = this.loc = pick(w.locs.filter(l => wet ? l.arch : l.size >= 2 && !l.arch)), A = loc.arch; this.variant = r() < 0.5 ? 'classic' : 'objective';
+    const loc = this.loc = pick(w.locs.filter(l => wet ? l.arch : l.size >= 2 && !l.arch)), A = loc.arch; this.variant = A ? pick(['locks', 'buoys', 'barge']) : r() < 0.5 ? 'classic' : 'objective';
     this.obj = A ? { x: loc.x + Math.sin(loc.seaA) * (A.r0 + 11), y: 0.5, z: loc.z + Math.cos(loc.seaA) * (A.r0 + 11) } : { x: loc.x, y: loc.y + 0.4, z: loc.z };
     this.bounds = { x: loc.x, z: loc.z, r: 165 }; this.t = 0; this.limit = 240; this.tick = 0; this.tickets = { A: 30, B: 30 }; this.queue = []; this.hold = 0; this.holder = null; this.b = 0; this.reinf = 0; this.fsT = 0; this.pace = 1; this.playerEvade = 1.3;
     this.winner = this.fate.win ? 'A' : 'B'; this.loser = this.fate.win ? 'B' : 'A';
     let ang = 0; for (let i = 0; i < 24; i++) { ang = r() * 6.28; if (A || (w.h(loc.x + Math.sin(ang) * 90, loc.z + Math.cos(ang) * 90) > 1.2 && w.h(loc.x - Math.sin(ang) * 90, loc.z - Math.cos(ang) * 90) > 1.2)) break; }
     this.base = { A: { x: loc.x + Math.sin(ang) * 90, z: loc.z + Math.cos(ang) * 90 }, B: { x: loc.x - Math.sin(ang) * 90, z: loc.z - Math.cos(ang) * 90 } };
+    if (A) this.setupWet();
     const sp = (team) => w.landPointNear(this.base[team].x, this.base[team].z, 0, 14, r, true);
-    let p = sp('A'); g.player = g.spawn({ faction: this.faction, cls: this.cls, team: 'A', name: this.profile.name, isPlayer: true, x: p.x, z: p.z }); g.camYaw = ang + Math.PI; g.camPitch = 0;
+    let p = sp('A'); g.player = g.spawn({ faction: this.faction, cls: this.cls, team: 'A', name: this.profile.name, isPlayer: true, x: p.x, z: p.z }); g.camYaw = A ? Math.atan2(loc.x - p.x, loc.z - p.z) : ang + Math.PI; g.camPitch = 0;
     const aux = r() < 0.3;
     for (let i = 0; i < 7; i++) { p = sp('A'); this.addBot('A', aux && i > 4 ? 'albatross' : this.faction, p); }
     for (let i = 0; i < 8; i++) { p = sp('B'); this.addBot('B', this.enemyF, p); }
@@ -50,9 +57,72 @@ export class SkirmishMode {
     this.objective = this.variant === 'objective' ? OBJ[this.faction] + ' (the ring) to drain enemy reinforcements' : 'Classic battle: wipe out enemy reinforcements';
     g.ui.toast(`${loc.name} — ${FACTIONS[this.faction].name} vs ${FACTIONS[this.enemyF].name}`); if (aux) g.ui.toast('Albatross auxiliaries have joined your side');
   }
-  addBot(team, faction, p, name) { const c = this.game.spawn({ faction, team, x: p.x, z: p.z, name }); c.ai.rush = true; c.ai.sight = 90; return c; }
-  dispose() { this.game.scene.remove(this.ring); }
-  botGoal(c) { const l = this.variant === 'objective' ? this.obj : this.loc, w = this.game.world; if (this.variant === 'objective' || Math.random() < 0.6) return w.landPointNear(l.x, l.z, 0, this.variant === 'objective' ? 13 : 45, Math.random, true); const e = this.base[c.team === 'A' ? 'B' : 'A']; return w.landPointNear(e.x, e.z, 10, 45, Math.random, true); }
+  addBot(team, faction, p, name) { const c = this.game.spawn({ faction, team, x: p.x, z: p.z, name }); c.ai.rush = true; c.ai.sight = 90; c.ai.push = !!this.wet; return c; }
+  dispose() { this.game.scene.remove(this.ring); for (const m of this.props || []) this.game.scene.remove(m); }
+  // ---- fights on the water: every battle with orcas in it is built round objectives that sit in the canals ----
+  setupWet() {
+    const g = this.game, w = g.world, l = this.loc, A = l.arch, seg = 6.2832 / A.K, mid = (A.r0 + 22 + l.R) / 2, P = (a, d) => ({ x: l.x + Math.sin(a) * d, y: 0, z: l.z + Math.cos(a) * d });
+    this.wet = true; this.props = []; this.oT = this.faction === 'orcas' ? 'A' : 'B'; this.lT = this.oT === 'A' ? 'B' : 'A'; this.nav = w.navNear(l.x, l.z); this.dr = 0;
+    const kL = Math.floor(A.K / 2), bo = this.base[this.oT] = P(l.seaA, l.R + 12), bl = this.base[this.lT] = P(l.seaA + (kL + 0.5) * seg, mid); this.bounds.r = Math.max(165, l.R + 55);
+    const cand = []; for (let k = 0; k < A.K; k++) { const a = l.seaA + k * seg; cand.push(P(a, A.r0 + 11), P(a + seg / 2, A.r0 + 11), P(a, mid), P(a, l.R + 12)); }
+    this.spots = cand.filter(c => w.h(c.x, c.z) < -1.5 && this.nav.dist(c.x, c.z, bo.x, bo.z) >= 0);
+    const add = (m, x, z) => { m.position.set(x, 0.3, z); g.scene.add(m); this.props.push(m); return m; };
+    if (this.variant === 'locks') this.pts = this.pickSpots(3, 45).map((p, i) => ({ x: p.x, z: p.z, name: 'ABC'[i], owner: null, cap: 0, ring: add(ringMesh(16), p.x, p.z) }));
+    else if (this.variant === 'buoys') this.buoys = this.pickSpots(3, 45).map(p => ({ x: p.x, z: p.z, fuse: 0, alive: true, t: 0, mesh: add(buoyMesh(), p.x, p.z), ring: add(ringMesh(7.5), p.x, p.z) }));
+    else {
+      const dl = w.waterPointNear(P(l.seaA + kL * seg, mid).x, P(l.seaA + kL * seg, mid).z, 60, -1.5, 5) || bo; this.dock = { [this.oT]: bo, [this.lT]: dl };
+      let best = null, bs = 1e9; for (const c of this.spots) { const a = this.nav.dist(c.x, c.z, bo.x, bo.z), b = this.nav.dist(c.x, c.z, dl.x, dl.z); if (a < 40 || b < 40) continue; const sc = Math.abs(a - b) + Math.random() * 12; if (sc < bs) { bs = sc; best = c; } }
+      best = best || this.spots[0] || bo; this.barge = { x: best.x, z: best.z, sx: best.x, sz: best.z, yaw: 0, push: null, mesh: add(bargeMesh(), best.x, best.z), ring: add(ringMesh(17), best.x, best.z) };
+      for (const t of ['A', 'B']) { const m = add(ringMesh(9), this.dock[t].x, this.dock[t].z); m.material.color.set(TEAM_COL[t]); }
+    }
+  }
+  pickSpots(n, sep, taken = []) {
+    const pool = this.spots.slice().sort(() => Math.random() - 0.5), out = [];
+    for (let relax = 1; relax > 0.2 && out.length < n; relax -= 0.25) for (const c of pool) { if (out.length >= n) break; if (out.includes(c)) continue; if (dist2(c, this.base.A) < 45 * relax || dist2(c, this.base.B) < 45 * relax) continue; if (out.concat(taken).some(o => dist2(o, c) < sep * relax)) continue; out.push(c); }
+    return out;
+  }
+  drain(team, n) { if (this.over) return; if (team === this.winner && this.tickets[team] <= 4) return; this.tickets[team] = Math.max(0, this.tickets[team] - n); this.guard(); }
+  wetGoal(c) {
+    const w = this.game.world, ai = c.ai, orca = c.waterOnly; let tgt, rad;
+    if (this.variant === 'barge') { tgt = this.barge; rad = 13; }
+    else {
+      const list = this.variant === 'locks' ? this.pts : this.buoys.filter(b => b.alive); ai.ptT = (ai.ptT || 0) - 1;
+      if (!list.includes(ai.pt) || ai.ptT <= 0) { ai.ptT = 4 + Math.floor(Math.random() * 4); let best = null, bs = -1; for (const p of list) { let sc = (0.4 + Math.random()) / (1 + dist2(c.pos, p) / 70); if (this.variant === 'locks' && p.owner !== c.team) sc *= 2.2; if (sc > bs) { bs = sc; best = p; } } ai.pt = best; }
+      tgt = ai.pt || this.loc; rad = this.variant === 'locks' ? 13 : c.team === this.lT ? 5 : 22;
+    }
+    for (let i = 0; i < 8; i++) { const a = Math.random() * 6.283, d = Math.random() * rad, x = tgt.x + Math.sin(a) * d, z = tgt.z + Math.cos(a) * d, h = w.h(x, z); if (orca ? h < -1.3 : (h < -0.6 || h > 0.4)) return { x, y: 0, z }; }
+    return orca ? w.waterPointNear(tgt.x, tgt.z, 60, -1.3, 5) : { x: tgt.x, y: 0, z: tgt.z };
+  }
+  wetFrame(dt) {
+    const bg = this.barge, t = this.t;
+    if (this.buoys) for (const b of this.buoys) { b.mesh.position.y = 0.1 + Math.sin(t * 1.4 + b.x) * 0.12; b.mesh.rotation.z = Math.sin(t * 1.1 + b.z) * 0.06; b.ring.material.color.set(b.fuse > 0 && Math.sin(t * 14) > 0 ? 0xff4a4a : TEAM_COL[this.oT]); }
+    if (!bg) return;
+    if (bg.push) { const dk = this.dock[bg.push]; if (this.nav.dir(bg.x, bg.z, dk.x, dk.z, _v1)) { bg.x += _v1.x * 3.4 * dt; bg.z += _v1.z * 3.4 * dt; let da = Math.atan2(_v1.x, _v1.z) - bg.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); bg.yaw += clamp(da, -1.2 * dt, 1.2 * dt); }
+      if (dist2(bg, dk) < 9) { const won = bg.push === 'A'; this.game.ui.toast(won ? 'Barge delivered to your dock! (enemy −4)' : '⚠ The enemy landed the barge at their dock (−4)'); audio.coin(); this.drain(won ? 'B' : 'A', 4); bg.x = bg.sx; bg.z = bg.sz; bg.push = null; } }
+    bg.mesh.position.set(bg.x, -0.2 + Math.sin(t * 1.3) * 0.08, bg.z); bg.mesh.rotation.y = bg.yaw; bg.ring.position.set(bg.x, 0.3, bg.z); bg.ring.material.color.set(TEAM_COL[bg.push]);
+  }
+  wetTick() {
+    const g = this.game, near = (p, r) => { let a = 0, b = 0; for (const c of g.chars) if (c.alive && dist2(c.pos, p) < r + c.r * 0.5) c.team === 'A' ? a++ : b++; return a > b ? 'A' : b > a ? 'B' : null; };
+    this.dr++;
+    if (this.pts) {
+      for (const pt of this.pts) { const h = near(pt, 16); if (h && h !== pt.owner) { if (++pt.cap >= 5) { pt.owner = h; pt.cap = 0; g.ui.toast(h === 'A' ? `Lock ${pt.name} is yours!` : `⚠ Lock ${pt.name} has fallen to the enemy`); } } else pt.cap = Math.max(0, pt.cap - 1); pt.ring.material.color.set(TEAM_COL[pt.owner]); }
+      if (this.dr >= 7) { this.dr = 0; const na = this.pts.filter(p => p.owner === 'A').length, nb = this.pts.filter(p => p.owner === 'B').length; if (na !== nb) this.drain(na > nb ? 'B' : 'A', Math.abs(na - nb) >= 3 ? 2 : 1); }
+    } else if (this.buoys) {
+      for (const b of this.buoys) {
+        if (!b.alive) { if (--b.t <= 0) { const p = this.pickSpots(1, 40, this.buoys.filter(o => o.alive))[0]; if (p) { b.x = p.x; b.z = p.z; b.alive = true; b.mesh.visible = b.ring.visible = true; b.mesh.position.set(p.x, 0.1, p.z); b.ring.position.set(p.x, 0.3, p.z); g.ui.toast(this.oT === 'A' ? 'A fresh sonar buoy is anchored' : 'The pod has anchored another sonar buoy'); } else b.t = 5; } continue; }
+        let n = 0; for (const c of g.chars) if (c.alive && c.team === this.lT && dist2(c.pos, b) < 7.5 + c.r * 0.5) n++;
+        b.fuse = n ? b.fuse + 1 : Math.max(0, b.fuse - 0.5);
+        if (b.fuse >= 4) { b.alive = false; b.t = 14; b.fuse = 0; b.mesh.visible = b.ring.visible = false; g.explode(_v1.set(b.x, 1, b.z), 5, 0, null); g.ui.toast(this.lT === 'A' ? 'Sonar buoy scuttled! (enemy −3)' : '⚠ They scuttled one of our sonar buoys (−3)'); this.drain(this.oT, 3); if (this.over) return; }
+      }
+      if (this.dr >= 10) { this.dr = 0; if (this.buoys.some(b => b.alive)) this.drain(this.lT, 1); }
+    } else if (this.barge) this.barge.push = near(this.barge, 17);
+  }
+  wetObjective() {
+    if (this.pts) { const na = this.pts.filter(p => p.owner === 'A').length, nb = this.pts.filter(p => p.owner === 'B').length; return `Hold the canal locks to drain enemy reinforcements · yours ${na} · theirs ${nb} · open ${3 - na - nb}`; }
+    if (this.buoys) { const n = this.buoys.filter(b => b.alive).length, p = this.game.player; if (this.oT === 'A') return `Guard your sonar buoys: each one standing bleeds enemy reinforcements · ${n} standing`; const b = this.buoys.find(b => b.alive && b.fuse > 0 && dist2(b, p.pos) < 9); return `Scuttle the orca sonar buoys: swim alongside one for 4 seconds · ${n} standing` + (b ? ` · charge ${Math.min(4, Math.ceil(b.fuse))}/4` : ''); }
+    const bg = this.barge; return 'Escort the supply barge to your dock: it follows whichever side has more fighters alongside' + (bg.push === 'A' ? ' · heading your way' : bg.push === 'B' ? ' · the enemy has it!' : ' · adrift');
+  }
+  botGoal(c) { if (this.wet) return this.wetGoal(c); const l = this.variant === 'objective' ? this.obj : this.loc, w = this.game.world; if (this.variant === 'objective' || Math.random() < 0.6) return w.landPointNear(l.x, l.z, 0, this.variant === 'objective' ? 13 : 45, Math.random, true); const e = this.base[c.team === 'A' ? 'B' : 'A']; return w.landPointNear(e.x, e.z, 10, 45, Math.random, true); }
   filterDamage(v, amt, a) { return v.isPlayer ? amt * 0.55 : a && a.ai ? amt * 0.5 * this.pace : amt; }
   onKill(v) {
     if (this.over) return; this.tickets[v.team] = Math.max(0, this.tickets[v.team] - 1);
@@ -72,7 +142,9 @@ export class SkirmishMode {
     const g = this.game, p = g.player; if (this.over) return; this.t += dt;
     for (let i = this.queue.length - 1; i >= 0; i--) { const q = this.queue[i]; q.t -= dt; if (q.t <= 0) { this.queue.splice(i, 1); const s = g.world.landPointNear(this.base[q.team].x, this.base[q.team].z, 0, 14, Math.random, true); this.addBot(q.team, q.faction, s, q.name).inv = 2; } }
     if (!p.alive) { this.respawnT -= dt; if (this.respawnT <= 0) { const s = g.world.landPointNear(this.base.A.x, this.base.A.z, 0, 12, Math.random, true); revive(g, p, s.x, s.z); } }
+    if (this.wet) this.wetFrame(dt);
     this.tick -= dt; if (this.tick > 0) return; this.tick = 1;
+    if (this.wet) { this.wetTick(); if (this.over) return; }
     if (this.variant === 'objective') {
       let a = 0, b = 0; for (const c of g.chars) if (c.alive && dist2(c.pos, this.obj) < 15 + c.r) c.team === 'A' ? a++ : b++;
       const h = a > b ? 'A' : b > a ? 'B' : null; if (h !== this.holder) { this.holder = h; this.hold = 0; } this.ring.material.color.set(h === 'A' ? 0x3aa0ff : h === 'B' ? 0xff4a4a : 0xffffff);
@@ -93,8 +165,13 @@ export class SkirmishMode {
     if (this.over) return; this.over = true; const g = this.game, win = this.fate.win; g.player.inv = 1e9;
     g.ui.result({ title: win ? 'VICTORY' : 'DEFEAT', win, sub: `${this.loc.name} · ${this.tickets.A} – ${this.tickets.B}`, payout: Math.round(this.stake * this.fate.mult), stake: this.stake, kills: g.player.kills });
   }
-  hud() { return { top: `<b class="ally">${this.tickets.A}</b><span>${fmtT(Math.max(0, this.limit - this.t))}</span><b class="enemy">${this.tickets.B}</b>`, objective: this.objective, dead: !this.game.player.alive ? `Redeploying in ${Math.ceil(Math.max(0, this.respawnT))}…` : null }; }
-  markers() { return this.variant === 'objective' ? [{ x: this.obj.x, z: this.obj.z, col: '#ffd23a' }] : []; }
+  hud() { return { top: `<b class="ally">${this.tickets.A}</b><span>${fmtT(Math.max(0, this.limit - this.t))}</span><b class="enemy">${this.tickets.B}</b>`, objective: this.wet ? this.wetObjective() : this.objective, dead: !this.game.player.alive ? `Redeploying in ${Math.ceil(Math.max(0, this.respawnT))}…` : null }; }
+  markers() {
+    if (this.pts) return this.pts.map(p => ({ x: p.x, z: p.z, col: TEAM_CSS[p.owner] }));
+    if (this.buoys) return this.buoys.filter(b => b.alive).map(b => ({ x: b.x, z: b.z, col: TEAM_CSS[this.oT] }));
+    if (this.barge) return [{ x: this.barge.x, z: this.barge.z, col: '#ffd23a' }, { x: this.dock.A.x, z: this.dock.A.z, col: TEAM_CSS.A }, { x: this.dock.B.x, z: this.dock.B.z, col: TEAM_CSS.B }];
+    return this.variant === 'objective' ? [{ x: this.obj.x, z: this.obj.z, col: '#ffd23a' }] : [];
+  }
 }
 const VEHICLES_FIXED = v => v.type === 'tsunami' || v.type === 'cannon' || v.type === 'mortar';
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -204,7 +281,7 @@ export class OpenWorldMode {
     else if (!this.round) this.newRound();
     this.newMission(); g.ui.toast(`Welcome to ${w.nearestLoc(s.x, s.z).name}, ${pr.name}. Earn coins any way you like. Stay alive.`);
   }
-  dispose() { this.savePos(); }
+  dispose() { this.savePos(); this.endBattle(); }
   savePos() { const p = this.game.player; if (p && p.alive) { this.profile.pos = { x: p.pos.x, z: p.pos.z }; this.save(); } }
   // ----- the round -----
   newRound() { // the bill for this round is drawn at random from the tiers the player can cover
@@ -238,6 +315,8 @@ export class OpenWorldMode {
     this.fate = null; this.mission = null; this.fishing = null; g.beacon.visible = false; this.respawnT = 5.5; this.newRound();
   }
   sellFish() { const n = this.profile.fish || 0; let sum = 0; for (let i = 0; i < n && !this.round.fated; i++) { sum += this.earn(PAY.fish, 'Fresh fish sold'); this.profile.fish--; } this.save(); return sum; }
+  endBattle() { const b = this.battle; if (b && b.mesh) this.game.scene.remove(b.mesh); this.battle = null; }
+  botGoal(c) { const o = c.ai.obj, w = this.game.world; if (!o) return null; for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283, d = Math.random() * o.r, x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d; if (!c.waterOnly || w.h(x, z) < -1.3) return { x, y: 0, z }; } return { x: o.x, y: 0, z: o.z }; }
   garrison(l) {
     const g = this.game, n = 2 + l.size * 2;
     for (let i = 0; i < n; i++) { const p = g.world.landPointNear(l.x, l.z, 6, l.R * 0.9); const c = g.spawn({ faction: l.f, team: l.f, x: p.x, z: p.z, home: { x: l.x, z: l.z, r: l.R * 0.9 }, tag: l.id }); c.loc = l; }
@@ -261,7 +340,7 @@ export class OpenWorldMode {
       if (this.round.fated) this.settle(); else { this.lastLife = { fee: 0, earned: this.round.earned }; this.fishing = null; this.respawnT = 5.5; }
       return; }
     if (k && k.isPlayer && v.team !== 'hunters') { this.profile.stats.kills++; const m = this.mission; this.earn(PAY.kill, `${v.name} down`); if (!this.round.fated && m && m === this.mission) { if (m.type === 'bounty' && ++m.done >= m.n) this.completeMission(); else if (m.type === 'raid' && v.tag === m.loc.id && ++m.done >= m.n) this.completeMission(); } }
-    if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('⚔ Battle won! The line holds.'); this.battle = null; this.earn(PAY.battle, 'Battle bonus'); }
+    if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('⚔ Battle won! The line holds.'); this.endBattle(); this.earn(PAY.battle, 'Battle bonus'); }
   }
   // wrecking things that belong to a hostile faction pays
   onDestroy(kind, f, v) {
@@ -299,8 +378,24 @@ export class OpenWorldMode {
     this.patrolT -= 0.5;
     if (this.patrolT <= 0 && p.alive && g.chars.length < 34) { this.patrolT = 22 + Math.random() * 25; const a = g.camYaw + Math.PI + (Math.random() - 0.5) * 2.4, d = 110 + Math.random() * 50, fc = Math.random() < 0.75 ? pick(ENEMY_OF[this.faction]) : 'albatross'; this.squad(fc, p.pos.x + Math.sin(a) * d, p.pos.z + Math.cos(a) * d, 2 + Math.floor(Math.random() * 2), { x: p.pos.x, z: p.pos.z, r: 60 }); }
     this.battleT -= 0.5;
-    if (this.battleT <= 0 && p.alive && !this.battle && g.chars.length < 30) { this.battleT = 100 + Math.random() * 70; const a = Math.random() * 6.28, bx = p.pos.x + Math.sin(a) * 130, bz = p.pos.z + Math.cos(a) * 130, ef = pick(ENEMY_OF[this.faction]); const home = { x: bx, z: bz, r: 22 }; this.squad(this.faction, bx - 14, bz, 4, home); this.battle = { x: bx, z: bz, foes: this.squad(ef, bx + 14, bz, 5, home) }; g.ui.toast(`⚔ ${FACTIONS[ef].name} are attacking near ${w.nearestLoc(bx, bz).name}! Your faction needs you.`); }
-    if (this.battle && dist2(this.battle, p.pos) > 420) this.battle = null;
+    if (this.battleT <= 0 && p.alive && !this.battle && g.chars.length < 30) { this.battleT = 100 + Math.random() * 70; const a = Math.random() * 6.28, bx = p.pos.x + Math.sin(a) * 130, bz = p.pos.z + Math.cos(a) * 130, ef = pick(ENEMY_OF[this.faction]);
+      const wp = ef === 'orcas' || this.faction === 'orcas' ? w.waterPointNear(bx, bz, 140, -1.8, 10) : null;
+      if (wp) {
+        // a fight with orcas is fought over a sonar buoy out on the water, so the shore party has to swim for it
+        const mine = this.faction === 'orcas', sh = w.landPointNear(wp.x, wp.z, mine ? 60 : 25, mine ? 110 : 70), home = { x: wp.x, z: wp.z, r: 22 }, mesh = buoyMesh(); mesh.position.set(wp.x, 0.1, wp.z); g.scene.add(mesh);
+        const friends = this.squad(this.faction, mine ? wp.x : sh.x, mine ? wp.z : sh.z, 4, home), foes = this.squad(ef, mine ? sh.x : wp.x, mine ? sh.z : wp.z, 5, home);
+        for (const c of friends.concat(foes)) { c.ai.push = true; c.ai.obj = { x: wp.x, z: wp.z, r: c.waterOnly ? 20 : 5 }; }
+        this.battle = { x: wp.x, z: wp.z, foes, buoy: { fuse: 0, mine }, mesh };
+        g.ui.toast(mine ? `⚔ ${FACTIONS[ef].name} raiders are swimming for our sonar buoy near ${w.nearestLoc(wp.x, wp.z).name}! Defend it.` : `⚔ Orcas have anchored a sonar buoy near ${w.nearestLoc(wp.x, wp.z).name}! Swim alongside it for 4 seconds to scuttle it, or drive the pod off.`);
+      } else { const home = { x: bx, z: bz, r: 22 }; this.squad(this.faction, bx - 14, bz, 4, home); this.battle = { x: bx, z: bz, foes: this.squad(ef === 'orcas' ? pick(ENEMY_OF[this.faction].filter(f => f !== 'orcas')) : ef, bx + 14, bz, 5, home) }; g.ui.toast(`⚔ ${FACTIONS[this.battle.foes[0].faction].name} are attacking near ${w.nearestLoc(bx, bz).name}! Your faction needs you.`); } }
+    const bt = this.battle;
+    if (bt && bt.buoy) { bt.mesh.position.y = 0.1 + Math.sin(this.t * 1.4) * 0.12; let n = 0; for (const c of g.chars) if (c.alive && !c.waterOnly && dist2(c.pos, bt) < 8 && (bt.buoy.mine ? bt.foes.includes(c) : c.isPlayer || c.faction === this.faction)) n++;
+      if (n && !bt.buoy.fuse && !bt.buoy.mine && dist2(p.pos, bt) < 8) g.ui.toast('Setting the scuttling charge… hold here.');
+      bt.buoy.fuse = n ? bt.buoy.fuse + 0.5 : Math.max(0, bt.buoy.fuse - 0.25);
+      if (bt.buoy.fuse >= (bt.buoy.mine ? 9 : 4)) { g.explode(_v1.set(bt.x, 1, bt.z), 5, 0, null); for (const c of bt.foes) if (c.alive) { c.ai.passive = true; c.gone = 7; }
+        if (bt.buoy.mine) g.ui.toast('The raiders scuttled our sonar buoy and slipped away.'); else { g.ui.toast('⚔ Sonar buoy scuttled! The pod withdraws.'); this.earn(PAY.battle, 'Battle bonus'); }
+        this.endBattle(); } }
+    if (this.battle && dist2(this.battle, p.pos) > 420) this.endBattle();
     const m = this.mission;
     if (m && m.loc) { g.beacon.visible = true; g.beacon.position.set(m.loc.x, m.loc.y + 150, m.loc.z); if ((m.type === 'deliver' || m.type === 'recon') && dist2(m.loc, p.pos) < (p.waterOnly ? m.loc.R + 75 : 32)) this.completeMission(); } else g.beacon.visible = false;
     this.saveT -= 0.5; if (this.saveT <= 0) { this.saveT = 10; this.savePos(); }

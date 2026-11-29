@@ -16,13 +16,13 @@ export const pick = (arr, r = Math.random) => arr[Math.floor(r() * arr.length)];
 export const FACTIONS = {
   penguins: {
     name: 'Penguins', tag: 'The Huddle', color: 0xff8a1f, css: '#ff8a1f', playable: true,
-    hp: 100, land: 1.0, swim: 1.0,
+    hp: 100, land: 1.0, swim: 1.45,
     blurb: 'Disciplined inland army. Masters of snowball artillery and armour. Fast belly-sliders, strongest on the ice.',
     home: 'huddle',
   },
   seals: {
     name: 'Seals', tag: 'The Colony Teams', color: 0x23b8a8, css: '#23b8a8', playable: true,
-    hp: 115, land: 0.92, swim: 1.35,
+    hp: 115, land: 0.92, swim: 1.6,
     blurb: 'Elite amphibious special forces. Bigger and tougher than penguins, quick in the water, with drones and surprise landings from the surf.',
     home: 'blubber',
   },

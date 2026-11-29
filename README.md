@@ -43,3 +43,13 @@ Every staked round has its result drawn before play starts by `rollFate()` in `j
 - **Open World round**: play is a sequence of rounds. Each draws a hospital bill at random from the tiers the player can cover (the stake) and the total that can be earned before it lands (`LIFE_TABLE`, ~95% return). Rewards are fixed coin amounts, identical in every round, so they give no hint of the bill; earnings are paid as they happen and never exceed that total. Dying before it is reached is free and the round continues; the reward that reaches it summons an unsurvivable attack, and that death carries the bill. The round is saved in the slot, so closing the game mid-attack still settles the bill on return. Once a round has earned anything its bill is held back from the spendable balance, and deleting the slot settles it, so abandoning rounds early cannot beat the return rate.
 
 Opponents and teammates are bots. Odds and pay tables are constants at the top of `js/modes.js` and are shown to players under "How it works" in the menu. Coins are play money stored in the browser.
+
+## Fights on the water
+
+Any battle with orcas in it is built round objectives that sit in the canals, so the shore factions have to swim for them:
+
+- **Canal locks** (Skirmish): three locks at canal junctions, picked at random for each battle. Holding more of them drains enemy reinforcements.
+- **Sonar buoys** (Skirmish and Open World): buoys anchored in the water bleed the shore side until someone swims alongside for four seconds to scuttle them. Scuttled buoys are replaced somewhere else.
+- **Supply barge** (Skirmish): a barge drifts through the canals toward the dock of whichever side has more fighters alongside it.
+
+Orca bots find their way through the canals (`WaterNav` in `js/world.js`) and each keeps its own bearing on a target, so a pod surrounds an island instead of bunching at one bank. Penguins and seals swim fast and take 30% less damage while swimming.

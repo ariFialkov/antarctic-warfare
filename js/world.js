@@ -301,6 +301,9 @@ export class World {
     return { x, y: 0, z };
   }
   waterPointNear(x, z, max = 420, depth = -1.6, step = 10) { if (this.h(x, z) < depth) return { x, y: 0, z }; for (let d = step; d <= max; d += step) for (let i = 0; i < 12; i++) { const a = i * 0.5236 + d, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (this.h(px, pz) < depth && Math.abs(px) < -X0 - 40 && Math.abs(pz) < -Z0 - 40) return { x: px, y: 0, z: pz }; } return null; }
+  // canal navigation for swimmers that cannot leave the water; built on demand for each archipelago town
+  navNear(x, z) { for (const l of this.locs) if (l.arch && Math.abs(x - l.x) < l.R + 75 && Math.abs(z - l.z) < l.R + 75) return l.nav || (l.nav = new WaterNav(this, l)); return null; }
+  waterClear(x0, z0, x1, z1) { const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / 4)); for (let i = 1; i <= n; i++) { const t = i / n; if (this.h(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > -0.9) return false; } return true; }
   nearestLoc(x, z, filter) { let b = null, bd = 1e9; for (const l of this.locs) { if (filter && !filter(l)) continue; const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; b = l; } } return b; }
   update(dt, cam, focus) {
     this.time += dt; this.waterU.t.value = this.time; this.snowU.t.value = this.time; this.snowU.cam.value.copy(cam.position);
@@ -309,5 +312,36 @@ export class World {
     const cx = cam.position.x, cz = cam.position.z, far = this.quality > 0 ? 1500 : 950, near = this.quality > 0 ? 420 : 300;
     for (let i = 0; i < this.locs.length; i++) { const l = this.locs[i], d = Math.hypot(l.x - cx, l.z - cz), m = this.locMeshes[i]; m.major.visible = d < far; m.detail.visible = d < near + l.R; for (const sp of m.spinners) { if (sp.pivot.parent) sp.pivot.visible = d < far || sp.kind === 'ferris'; if (d < far) sp.mesh.rotation[sp.axis] += sp.speed * dt; } }
     for (const s of this.sectors) s.mesh.visible = Math.hypot(s.x - cx, s.z - cz) < (this.quality > 0 ? 1150 : 700);
+  }
+}
+
+// Grid of the swimmable water around one archipelago town, with cached flood fills so any number of swimmers
+// can ask "which way to that spot" cheaply.
+export class WaterNav {
+  constructor(world, loc) {
+    const cs = this.cs = 5, half = loc.R + 80, n = this.n = Math.ceil(half * 2 / cs); this.x0 = loc.x - half; this.z0 = loc.z - half; this.world = world;
+    this.ok = new Uint8Array(n * n); this.fields = new Map();
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.ok[j * n + i] = world.h(this.x0 + (i + 0.5) * cs, this.z0 + (j + 0.5) * cs) < -1.0 ? 1 : 0;
+  }
+  cell(x, z) { const i = Math.floor((x - this.x0) / this.cs), j = Math.floor((z - this.z0) / this.cs), n = this.n; if (i < 0 || j < 0 || i >= n || j >= n) return -1; const c = j * n + i; if (this.ok[c]) return c;
+    for (let r = 1; r <= 4; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= n || b >= n) continue; if (this.ok[b * n + a]) return b * n + a; }
+    return -1; }
+  field(goal) {
+    let f = this.fields.get(goal); if (f) return f; const n = this.n, ok = this.ok; f = new Int16Array(n * n).fill(-1); const q = new Int32Array(n * n); let qh = 0, qt = 0; f[goal] = 0; q[qt++] = goal;
+    while (qh < qt) { const c = q[qh++], i = c % n, j = (c - i) / n, d = f[c] + 1;
+      if (i > 0 && ok[c - 1] && f[c - 1] < 0) { f[c - 1] = d; q[qt++] = c - 1; } if (i < n - 1 && ok[c + 1] && f[c + 1] < 0) { f[c + 1] = d; q[qt++] = c + 1; }
+      if (j > 0 && ok[c - n] && f[c - n] < 0) { f[c - n] = d; q[qt++] = c - n; } if (j < n - 1 && ok[c + n] && f[c + n] < 0) { f[c + n] = d; q[qt++] = c + n; } }
+    if (this.fields.size > 60) this.fields.delete(this.fields.keys().next().value); this.fields.set(goal, f); return f;
+  }
+  dist(x, z, gx, gz) { const c = this.cell(x, z), g = this.cell(gx, gz); if (c < 0 || g < 0) return -1; const d = this.field(g)[c]; return d < 0 ? -1 : d * this.cs; }
+  // unit direction to swim from (x, z) toward (gx, gz) along the canals; false when there is no way through
+  dir(x, z, gx, gz, out) {
+    let c = this.cell(x, z); const g = this.cell(gx, gz), n = this.n; if (c < 0 || g < 0) return false; const f = this.field(g); if (f[c] < 0) return false;
+    let tx = gx, tz = gz;
+    if (f[c] > 1) { for (let s = 0; s < 3 && f[c] > 0; s++) { let b = c, bd = f[c]; const i = c % n, j = (c - i) / n;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const a = i + di, e = j + dj; if (a < 0 || e < 0 || a >= n || e >= n) continue; const o = e * n + a; if (f[o] < 0) continue; if (di && dj && (f[j * n + a] < 0 || f[e * n + i] < 0)) continue; const dd = f[o] + (di && dj ? 0.4 : 0); if (dd < bd) { bd = dd; b = o; } }
+        if (b === c) break; c = b; }
+      const i = c % n, j = (c - i) / n; tx = this.x0 + (i + 0.5) * this.cs; tz = this.z0 + (j + 0.5) * this.cs; }
+    const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1; out.x = dx / d; out.z = dz / d; return true;
   }
 }

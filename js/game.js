@@ -126,7 +126,7 @@ export class Game {
   shoot(from, dir, speed, g, dmg, owner, life, blast, col, size, flame) { if (this.projs.length < 255) this.projs.push({ p: from.clone(), v: dir.clone().multiplyScalar(speed), g, dmg, owner, life, blast, col, size, flame }); }
   damage(victim, amt, attacker, how) {
     if (!victim.alive || victim.inv > 0) return;
-    if (attacker) amt *= attacker.dmgMul; amt *= victim.resist; if (victim.vehicle && !victim.remote) amt *= VEH[victim.vehicle.type].resist;
+    if (attacker) amt *= attacker.dmgMul; amt *= victim.resist; if (victim.swim && !victim.waterOnly && how !== 'snipe') amt *= 0.7; if (victim.vehicle && !victim.remote) amt *= VEH[victim.vehicle.type].resist;
     if (this.mode.filterDamage) amt = this.mode.filterDamage(victim, amt, attacker, how);
     if (amt <= 0) return;
     victim.hp -= amt; victim.lastHit = this.time; victim.flash = 1; victim.lastAttacker = attacker;
@@ -173,6 +173,7 @@ export class Game {
       for (const o of this.chars) { if (!o.alive || !this.hostile(c, o)) continue; let d = Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z); if (o === ai.target) d *= 0.7; if (d < bd) { bd = d; best = o; } }
       if (best) { los = this.world.los(this.eye(c, _a), this.eye(best, _b)); if (!los && bd > 28 && !(best === ai.target && ai.memory > 0)) best = null; else if (los) ai.memory = 3; }
     }
+    if (c.waterOnly) { ai.slotT = (ai.slotT || 0) - 0.25; if (best) { if (ai.atk && !los && Math.hypot(ai.atk.x - c.pos.x, ai.atk.z - c.pos.z) < 9) ai.slotT -= 1.2; this.orcaSpot(c, best); } else ai.atk = null; }
     if (best !== ai.target && best) ai.react = 0.25 + Math.random() * 0.5;
     ai.target = best; ai.los = los;
     if (best) {
@@ -187,10 +188,27 @@ export class Game {
     const moved = Math.hypot(c.pos.x - ai.lastX, c.pos.z - ai.lastZ); ai.lastX = c.pos.x; ai.lastZ = c.pos.z;
     if (ai.wantMove && moved < 0.25) { ai.stuckT += 1; if (ai.stuckT > 3) { ai.detour = { a: Math.random() * 6.28, t: 0.8 + Math.random() }; ai.stuckT = 0; } } else ai.stuckT = 0;
   }
+  // Where a water-bound fighter wants to shoot from: a patch of water at weapon range from the target on this fighter's
+  // own bearing. Each one keeps a different bearing and changes it every few seconds, or sooner if the view is blocked,
+  // so a pod spreads through the canals around its prey instead of bunching at the nearest bank.
+  orcaSpot(c, t) {
+    const ai = c.ai, W = this.world; if (ai.slot == null || ai.slotT <= 0) { ai.slot = Math.random() * 6.283; ai.slotT = 5 + Math.random() * 7; }
+    const pr = clamp(ai.pref, 13, 34);
+    for (let i = 0; i < 12; i++) { const a = ai.slot + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.4, d = pr * (1 - 0.1 * (i >> 2)), x = t.pos.x + Math.sin(a) * d, z = t.pos.z + Math.cos(a) * d; if (W.h(x, z) < -1.3) { ai.atk = { x, z }; return; } }
+    ai.atk = W.waterPointNear(t.pos.x + Math.sin(ai.slot) * pr, t.pos.z + Math.cos(ai.slot) * pr, 90, -1.3, 6);
+  }
+  // direction for a water-bound fighter to reach a spot: straight if the water is open, otherwise round by the canals
+  steerWater(c, x, z, out) {
+    const dx = x - c.pos.x, dz = z - c.pos.z, d = Math.hypot(dx, dz) || 1; out.x = dx / d; out.z = dz / d;
+    if (d < 6 || this.world.waterClear(c.pos.x, c.pos.z, x, z)) return d;
+    const nav = this.world.navNear(c.pos.x, c.pos.z); if (nav) nav.dir(c.pos.x, c.pos.z, x, z, out);
+    return d;
+  }
   updateBot(c, dt) {
     const ai = c.ai; ai.think -= dt; if (ai.think <= 0) { ai.think = 0.2 + Math.random() * 0.1; this.botThink(c); }
     ai.react -= dt; ai.pause -= dt;
     let mx = 0, mz = 0, sprint = false, jump = false; const t = ai.target;
+    if (ai.push) { ai.goalT = (ai.goalT || 0) - dt; if (ai.goalT <= 0) { ai.goalT = 2.5 + Math.random() * 2.5; const ng = this.mode.botGoal && this.mode.botGoal(c); if (ng) ai.goal = ng; } }
     if (t && t.alive) {
       const dx = t.pos.x - c.pos.x, dz = t.pos.z - c.pos.z, d = Math.hypot(dx, dz) || 1, w = c.weapons[c.cur].def;
       const lead = w.speed ? Math.min(d / w.speed, 0.6) * 0.8 : 0, tx = t.pos.x + t.vel.x * lead, tz = t.pos.z + t.vel.z * lead, ty = t.pos.y + t.h * 0.55;
@@ -200,6 +218,11 @@ export class Game {
       ai.strafeT -= dt; if (ai.strafeT <= 0) { ai.strafeT = 0.5 + Math.random() * 1.6; ai.strafe = pick([-1, 0, 1, 1, -1]); if (Math.random() < 0.12) jump = true; }
       mx = dx / d * f - dz / d * ai.strafe * 0.75; mz = dz / d * f + dx / d * ai.strafe * 0.75;
       sprint = d > ai.pref * 2.2 || (w.type === 'melee' && d > 3) || !!ai.forced && d > ai.pref;
+      const gl = ai.push && ai.goal && !ai.forced ? Math.hypot(ai.goal.x - c.pos.x, ai.goal.z - c.pos.z) : 0;
+      if (c.waterOnly) {
+        const spot = gl > 16 ? ai.goal : ai.atk;
+        if (spot) { const sd = this.steerWater(c, spot.x, spot.z, _c); if (sd > 5) { const k = spot === ai.atk && sd < 12 ? 0.6 : 0.2; mx = _c.x - dz / d * ai.strafe * k; mz = _c.z + dx / d * ai.strafe * k; sprint = sd > 22; if (!ai.los && sd > 9) c.yaw += clamp(angDiff(Math.atan2(_c.x, _c.z), c.yaw), -12 * dt, 12 * dt); } else { mx = -dz / d * ai.strafe * 0.7; mz = dx / d * ai.strafe * 0.7; } }
+      } else if (gl > 5 && (w.type !== 'melee' || d > 14)) { const gx = (ai.goal.x - c.pos.x) / gl, gz = (ai.goal.z - c.pos.z) / gl; mx = gx - dz / d * ai.strafe * 0.35; mz = gz + dx / d * ai.strafe * 0.35; sprint = gl > 30; }
       if (ai.los && ai.react <= 0 && ai.pause <= 0 && c.cd <= 0 && c.reload <= 0 && d < (w.type === 'melee' ? w.range + t.r : w.range) && Math.abs(angDiff(yaw, c.yaw)) < 0.3) {
         const ey = yaw + ai.errY, ep = c.pitch + ai.errP, dd = Math.hypot(d, ty - c.pos.y);
         this.muzzle(c, _n); _n.set(_n.x + Math.sin(ey) * Math.cos(ep) * dd, w.type === 'launcher' ? t.pos.y + 0.2 : _n.y + Math.sin(ep) * dd, _n.z + Math.cos(ey) * Math.cos(ep) * dd);
@@ -211,7 +234,7 @@ export class Game {
       if (ai.goal) {
         const dx = ai.goal.x - c.pos.x, dz = ai.goal.z - c.pos.z, d = Math.hypot(dx, dz);
         if (d < 3) { ai.goal = null; ai.idle = ai.rush ? 0 : Math.random() * 3; }
-        else { mx = dx / d; mz = dz / d; sprint = d > 45 || !!ai.rush; c.yaw += clamp(angDiff(Math.atan2(dx, dz), c.yaw), -5 * dt, 5 * dt); }
+        else { mx = dx / d; mz = dz / d; if (c.waterOnly) { this.steerWater(c, ai.goal.x, ai.goal.z, _c); mx = _c.x; mz = _c.z; } sprint = d > 45 || !!ai.rush; c.yaw += clamp(angDiff(Math.atan2(dx, dz), c.yaw), -5 * dt, 5 * dt); }
       } else c.yaw += Math.sin(this.time * 0.7 + c.model.phase) * dt * 0.4;
       const s = c.weapons[c.cur]; if (s.ammo < s.def.mag * 0.4) this.startReload(c);
     }

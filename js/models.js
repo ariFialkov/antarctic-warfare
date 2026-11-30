@@ -8,6 +8,7 @@ const cache = {};
 const geo = (key, fn) => cache[key] || (cache[key] = (() => { const k = new Kit(); fn(k); return k.bake().geometry; })());
 const mesh = (g, shadow = true) => { const m = new THREE.Mesh(g, bakedMat); m.castShadow = shadow; return m; };
 const part = (key, fn, shadow = false) => mesh(geo(key, fn), shadow);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const BODY = 0xe8eef6, DARK = 0x38404f, BLACK = 0x1c2030, STEEL = 0x8a96a8, WOOD = 0x8a5a36, WOODD = 0x5e3b22, GLASS = 0x8fd0f5, GOLD = 0xf2c230, RED = 0xd9433b, WHITE = 0xffffff, ORANGE = 0xff8a1f, SNOW = 0xf4f9ff;
 const X = Math.PI / 2;
@@ -99,6 +100,40 @@ function belt(len, h, w, x, y, z) { const m = new THREE.Mesh(beltGeo(len, h, w),
 function spinWheel(r, w, x, y, z, gold, tan) { const m = part(tan ? 'whT' : gold ? 'whG' : 'wh', k => wheel(k, 0, 0, 0, 0.5, 1, tan ? BLACK : gold ? 0x38404f : 0x2a3040, tan ? 0xd9c49a : gold ? GOLD : STEEL), true); m.scale.set(w, r * 2, r * 2); m.position.set(x, y, z); m.userData.r = r; return m; }
 
 const BUILD = {
+  // The Leviathan: an orca-shaped battleship. Hull and superstructure are one mesh; every turret is its own group so it can train.
+  leviathan() {
+    const root = new THREE.Group(), rock = new THREE.Group(), ac = 0x7a5cff, HUL = 0x14171f, DK = 0x2a3142, ARM = 0x55627a; root.add(rock);
+    rock.add(part('v_lev', k => {
+      k.p('sph', HUL, 0, 1, 0, 18, 12.5, 92).p('sph', 0xf4f7fb, 0, -0.9, 2, 17.2, 7.5, 86).p('rbox', ac, 0, 5.85, 0, 13.9, 0.4, 74.5).p('rbox', DK, 0, 6.25, 0, 13.5, 0.6, 74).p('rbox', 0x3a4356, 0, 6.58, 0, 11, 0.06, 70);
+      k.p('nose', HUL, 0, 3.4, 43.5, 9.5, 9, 7, X).p('rbox2', DK, 0, 6.3, 38.5, 8.5, 0.7, 8).p('rbox2', DK, 0, 6.3, -39, 9.5, 0.7, 7);
+      for (const sx of [-1, 1]) { k.p('sph', 0xf4f7fb, sx * 6.4, 4.1, 30, 4.4, 2.6, 10).p('sphL', 0x0a0c10, sx * 7.6, 3.6, 36.5, 0.9).p('rbox', HUL, sx * 8.5, 1.6, -46.5, 15, 1.1, 8.5, 0, sx * 0.5).p('rbox', HUL, sx * 9.6, 2.4, 8, 6, 0.7, 12, 0, sx * -0.35, sx * -0.5);
+        for (let z = -32; z <= 32; z += 4) k.p('cyl6', STEEL, sx * 6.6, 7.2, z, 0.07, 1.1, 0.07); k.p('box', STEEL, sx * 6.6, 7.75, 0, 0.07, 0.07, 64.4).p('box', STEEL, sx * 6.6, 7.25, 0, 0.05, 0.05, 64.4);
+        for (let z = -34; z <= 34; z += 5.6) k.p('sphL', 0xfff0a8, sx * (8.75 - Math.abs(z) * 0.035), 3.3, z, 0.45, 0.45, 0.2);
+        k.p('sph', 0xff8a1f, sx * 5.4, 9.4, -15, 1.5, 1.2, 4.6).p('cyl6', STEEL, sx * 5.4, 10.3, -13.4, 0.06, 1.6, 0.06).p('cyl6', STEEL, sx * 5.4, 10.3, -16.6, 0.06, 1.6, 0.06);
+        for (const z of [12, -18]) k.p('cyl', ARM, sx * 6.1, 7.1, z, 3.2, 1.1, 3.2); }
+      // citadel, bridge, funnel, the dorsal-fin mast
+      k.p('rbox2', ARM, 0, 8.9, -3, 9.6, 4.8, 21).p('rbox', ac, 0, 11.35, -3, 9.8, 0.25, 21.2).p('rbox2', 0x6c7a8c, 0, 13.2, 1.5, 7.2, 3.6, 9).p('rbox', GLASS, 0, 13.7, 6.02, 6.4, 1.0, 0.08).p('rbox', GLASS, 3.62, 13.7, 2, 0.08, 1.0, 6.4).p('rbox', GLASS, -3.62, 13.7, 2, 0.08, 1.0, 6.4).p('rbox', DK, 0, 15.15, 1.5, 8, 0.3, 9.8)
+        .p('rbox2', 0x6c7a8c, 0, 16.6, 0.5, 4.2, 2.6, 4.6).p('rbox', GLASS, 0, 16.9, 2.82, 3.6, 0.7, 0.08).p('taper', DARK, 0, 13.8, -9.5, 4.2, 7, 5.4).p('torus', ac, 0, 16.4, -9.5, 3.5, 4.4, 2.2, X).p('cyl', 0x0a0c12, 0, 17.3, -9.5, 2.5, 0.1, 3.3)
+        .p('cone', HUL, 0, 22.5, -5.5, 3.2, 17, 11, -0.34).p('cyl6', STEEL, 0, 21, 1, 0.28, 7, 0.28).p('rbox', STEEL, 0, 22.6, 1, 6.5, 0.16, 0.3).p('dome', 0xf4f7fb, 0, 24.5, 1, 3.4, 2.2, 3.4).p('sphL', 0xff4d5e, 0, 26, 1, 0.4).p('box', ac, 1.6, 23.6, 1, 2.6, 1.4, 0.05);
+      for (const z of [30, 16, -29]) k.p('cyl', ARM, 0, z === 16 ? 8.1 : 7.1, z, z === 30 ? 10 : 8, z === 16 ? 3.2 : 1.2, z === 30 ? 10 : 8);
+      k.p('cyl6', STEEL, 0, 8.4, 41, 0.2, 3.6, 0.2).p('box', ac, 0.9, 9.7, 41, 1.8, 1, 0.05).p('rbox', DK, 0, 7.4, -23, 6, 1.6, 4);
+    }, true));
+    const guns = { siege: null, main: [], sec: [] }, all = [];
+    const turret = (key, x, y, z, rest, arc, rate, draw, barrels, ex, blen) => { const g = new THREE.Group(), e = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rest; g.add(part('v_lev_' + key, draw, true)); e.position.set(...ex); e.add(part('v_lev_b' + key, barrels, true)); g.add(e); rock.add(g); const t = { g, e, x, y, z, rest, arc, rate, yaw: rest, th: 0.05, kick: 0, on: false, ex, blen }; all.push(t); return t; };
+    guns.siege = turret('sg', 0, 7.7, 30, 0, 2.3, 0.3, k => k.p('rbox2', ARM, 0, 2, -0.5, 9, 4, 12).p('rbox', ac, 0, 4.05, -0.5, 9.1, 0.25, 12.1).p('rbox2', DK, 0, 2.2, 5.2, 5.4, 3.4, 2).p('rbox', GLASS, 4.6, 3, 2.5, 0.2, 0.8, 2.2).p('rbox', GLASS, -4.6, 3, 2.5, 0.2, 0.8, 2.2).p('cyl8', STEEL, 5.3, 3.4, -3, 1.2, 0.9, 1.2, 0, 0, X).p('cyl8', STEEL, -5.3, 3.4, -3, 1.2, 0.9, 1.2, 0, 0, X),
+      k => { gunBarrel(k, 0, 0, 0, 30, 1.15, 0, 0x2a3142); k.p('cyl8', ARM, 0, 0, 5, 3.6, 8, 3.6, X).p('torus', ac, 0, 0, 12, 3.0, 3.0, 3, 0).p('torus', ac, 0, 0, 20, 2.8, 2.8, 3, 0); }, [0, 2.2, 5], 30);
+    const mainDraw = k => k.p('rbox2', ARM, 0, 1.5, -0.4, 7.4, 3, 8.6).p('rbox', ac, 0, 3.05, -0.4, 7.5, 0.2, 8.7).p('rbox2', DK, 0, 1.6, 3.7, 6.4, 2.4, 1.4).p('rbox', STEEL, 0, 3.4, -2.6, 5.2, 0.5, 0.8), mainBar = k => { for (const x of [-1.9, 0, 1.9]) gunBarrel(k, x, 0, 0, 13, 0.42, 0, 0x2a3142); };
+    guns.main.push(turret('m', 0, 9.7, 16, 0, 2.4, 0.55, mainDraw, mainBar, [0, 1.6, 4], 13), turret('m', 0, 7.7, -29, Math.PI, 2.4, 0.55, mainDraw, mainBar, [0, 1.6, 4], 13));
+    const secDraw = k => k.p('rbox2', 0x6c7a8c, 0, 0.9, -0.2, 2.8, 1.8, 3.2).p('rbox', ac, 0, 1.85, -0.2, 2.85, 0.14, 3.25), secBar = k => { for (const x of [-0.5, 0.5]) gunBarrel(k, x, 0, 0, 5, 0.17, 0, 0x2a3142); };
+    for (const sx of [-1, 1]) for (const z of [12, -18]) guns.sec.push(turret('s', sx * 6.1, 7.65, z, sx * 1.2 * (z > 0 ? 0.6 : 1.5), 1.7, 1.6, secDraw, secBar, [0, 1.0, 1.4], 5));
+    const seed = Math.random() * 9, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+    return { root, guns, turret: null, elev: null, update(v, dt, steer, time) {
+      const k = Math.min(1, Math.abs(v.speed) / 8); rock.position.y = Math.sin(time * 0.7 + seed) * 0.14; rock.rotation.z = Math.sin(time * 0.5 + seed) * 0.012 + steer * k * 0.03; rock.rotation.x = Math.sin(time * 0.6 + seed) * 0.008;
+      for (const t of all) { // every mount trains toward the target as fast as its machinery allows, inside its own arc
+        const want = v.aimYaw == null || !v.driver ? t.rest : t.rest + clamp(wrap(v.aimYaw - v.yaw - t.rest), -t.arc, t.arc), d = wrap(want - t.yaw); t.yaw += clamp(d, -t.rate * dt, t.rate * dt); t.on = v.aimYaw != null && Math.abs(wrap(v.aimYaw - v.yaw - t.yaw)) < 0.05;
+        t.kick = damp(t.kick, 0, 3, dt); t.g.rotation.y = t.yaw; t.e.rotation.x = -(v.driver ? t.th : 0.05); t.e.position.z = t.ex[2] - t.kick * t.blen * 0.12; }
+    } };
+  },
   waddle() {
     const root = new THREE.Group(), lean = new THREE.Group(), wheels = []; root.add(lean);
     lean.add(part('v_waddle', k => { k.p('rbox', BLACK, 0, 0.5, -0.45, 0.62, 0.3, 2.0).p('rbox2', ORANGE, 0, 0.72, 0.62, 0.92, 0.5, 1.5).p('nose', ORANGE, 0, 0.66, 1.52, 0.9, 0.7, 0.46, X).p('rbox', WHITE, 0, 0.74, 0.62, 0.94, 0.1, 1.2).p('rbox', BLACK, 0, 0.97, 0.7, 0.5, 0.05, 0.7)

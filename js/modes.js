@@ -56,6 +56,7 @@ export class SkirmishMode {
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(15, 0.35, 6, 48), new THREE.MeshBasicMaterial({ color: 0xffffff })); this.ring.rotation.x = Math.PI / 2; this.ring.position.set(this.obj.x, this.obj.y, this.obj.z); this.ring.visible = this.variant === 'objective'; g.scene.add(this.ring);
     const OBJ = { penguins: 'Hold the Avalanche battery site', seals: 'Secure the breach point', orcas: 'Hold the Super-Calver dig site' };
     this.objective = this.variant === 'objective' ? OBJ[this.faction] + ' (the ring) to drain enemy reinforcements' : 'Classic battle: wipe out enemy reinforcements';
+    for (let i = 0; i < 5; i++) { const q = w.landPointNear(loc.x, loc.z, 18, 90, r, !!A); g.spawnShard(q.x, q.z); }
     g.ui.toast(`${loc.name} — ${FACTIONS[this.faction].name} vs ${FACTIONS[this.enemyF].name}`); if (aux) g.ui.toast('Albatross auxiliaries have joined your side');
   }
   addBot(team, faction, p, name) { const c = this.game.spawn({ faction, team, x: p.x, z: p.z, name }); c.ai.rush = true; c.ai.sight = 90; c.ai.push = !!this.wet; return c; }
@@ -185,6 +186,7 @@ export class BRMode {
     const wetP = this.faction === 'orcas', loc = this.loc = pick(w.locs.filter(l => wetP ? l.arch : l.size >= 2)); this.R0 = 230; this.zone = { x: loc.x, z: loc.z, r: this.R0 }; this.bounds = { x: loc.x, z: loc.z, r: this.R0 + 25 };
     const fa = r() * 6.28, fd = r() * 70; this.final = { x: loc.x + Math.cos(fa) * fd, z: loc.z + Math.sin(fa) * fd };
     this.t = 0; this.tick = 0; this.elimT = 6; this.hunt = null; this.duelT = 0; this.playerEvade = 2.6;
+    for (let i = 0; i < 14; i++) { const q = this.game.world.landPointNear(this.zone.x, this.zone.z, 10, this.zone.r * 0.9); this.game.spawnShard(q.x, q.z); }
     this.tP = lerp(45, 200, Math.pow((N - P) / (N - 1), 0.75)) * (0.9 + r() * 0.2);
     const pool = ['penguins', 'penguins', 'penguins', 'seals', 'seals', 'seals', 'walrus', 'albatross'].concat(loc.arch ? ['orcas', 'orcas', 'orcas', 'orcas'] : []);
     const sp = () => w.landPointNear(loc.x, loc.z, 40, this.R0 * 0.92, r, true);
@@ -258,7 +260,7 @@ const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 export const LIFE_TIERS = [25, 50, 100, 250, 500, 1000], TIER_WEIGHT = [25, 25, 22, 15, 9, 4]; // possible hospital bills and how often each comes up
 // rewards are fixed coin amounts (fraction × PAY_BASE), the same in every round, so nothing hints at the size of the coming bill
 export const PAY_BASE = 100, PAY = { kill: 0.04, battle: 0.3, prop: 0.012, pod: 0.05, wheel: 0.6, machine: 0.15, fish: 0.06 };
-const VPAY = { waddle: 0.12, buggy: 0.15, skiff: 0.12, manta: 0.2, icecrawler: 0.35, rockhopper: 0.3, gentoo: 0.45, mlrs: 0.5, schooner: 0.3, longboat: 0.3, remora: 0.35, corvette: 0.7, cannon: 0.24, mortar: 0.16, tsunami: 0.6, mantaTrailer: 0.2, trailer: 0.06 }; // trade-in value; wrecking pays half
+const VPAY = { leviathan: 2, waddle: 0.12, buggy: 0.15, skiff: 0.12, manta: 0.2, icecrawler: 0.35, rockhopper: 0.3, gentoo: 0.45, mlrs: 0.5, schooner: 0.3, longboat: 0.3, remora: 0.35, corvette: 0.7, cannon: 0.24, mortar: 0.16, tsunami: 0.6, mantaTrailer: 0.2, trailer: 0.06 }; // trade-in value; wrecking pays half
 const SNIPER = { penguins: 'marksman', seals: 'sniper', orcas: 'echo', walrus: 'floegun' };
 export class OpenWorldMode {
   constructor(o) { Object.assign(this, o); this.kind = 'open'; this.faction = this.profile.faction; this.cls = this.profile.cls; }
@@ -319,7 +321,7 @@ export class OpenWorldMode {
   endBattle() { const b = this.battle; if (b && b.mesh) this.game.scene.remove(b.mesh); this.battle = null; }
   botGoal(c) { const o = c.ai.obj, w = this.game.world; if (!o) return null; for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283, d = Math.random() * o.r, x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d; if (!c.waterOnly || w.h(x, z) < -1.3) return { x, y: 0, z }; } return { x: o.x, y: 0, z: o.z }; }
   garrison(l) {
-    const g = this.game, n = 2 + l.size * 2;
+    const g = this.game, n = 2 + l.size * 2; for (let i = 0; i < 1 + l.size; i++) { const q = g.world.landPointNear(l.x, l.z, l.R * 0.35, l.R * 1.15, Math.random, !!l.arch); g.spawnShard(q.x, q.z, l); }
     for (let i = 0; i < n; i++) { const p = g.world.landPointNear(l.x, l.z, 6, l.R * 0.9); const c = g.spawn({ faction: l.f, team: l.f, x: p.x, z: p.z, home: { x: l.x, z: l.z, r: l.R * 0.9 }, tag: l.id }); c.loc = l; }
   }
   squad(faction, x, z, n, home, team) { const out = []; if (faction === 'orcas' && !this.game.world.waterPointNear(x, z, 140)) faction = this.faction === 'seals' ? 'penguins' : 'seals'; for (let i = 0; i < n; i++) { const p = this.game.world.landPointNear(x, z, 0, 8, Math.random, true); const c = this.game.spawn({ faction, team: team || faction, x: p.x, z: p.z, home: home || { x, z, r: 25 } }); out.push(c); } return out; }
@@ -373,7 +375,7 @@ export class OpenWorldMode {
     if (this.fishing) { const fi = this.fishing; fi.t -= dt; if (!p.alive || p.vehicle || Math.hypot(p.pos.x - fi.x, p.pos.z - fi.z) > 2.5) { this.fishing = null; g.ui.toast('You reeled in early. Nothing on the line.'); } else if (fi.t <= 0) { this.fishing = null; this.profile.fish = (this.profile.fish || 0) + 1; this.save(); g.ui.toast(`Caught ${pick(['an Antarctic toothfish', 'a silverfish', 'a fat icefish', 'a rockcod'])}! (${this.profile.fish} carried)`); audio.coin(); g.puff(fi.x, p.pos.y + 0.3, fi.z, 5, 0xffffff, 1.5, 0.3); } }
     this.tick -= dt; if (this.tick > 0) return; this.tick = 0.5;
     // settlement garrisons stream in/out around the player
-    for (const l of w.locs) { const d = dist2(l, p.pos); if (d < 270 && !this.spawned.has(l.id)) { this.spawned.add(l.id); this.garrison(l); } else if (d > 430 && this.spawned.has(l.id)) { this.spawned.delete(l.id); for (const c of g.chars.filter(c => c.loc === l)) g.remove(c); } }
+    for (const l of w.locs) { const d = dist2(l, p.pos); if (d < 270 && !this.spawned.has(l.id)) { this.spawned.add(l.id); this.garrison(l); } else if (d > 430 && this.spawned.has(l.id)) { this.spawned.delete(l.id); for (const c of g.chars.filter(c => c.loc === l)) g.remove(c); g.removeShards(l); } }
     for (const c of g.chars.slice()) { if (c.isPlayer || c.loc) continue; if (c.gone != null) { c.gone -= 0.5; if (c.gone <= 0) g.remove(c); } else if (c.team !== 'hunters' && dist2(c.pos, p.pos) > 380) g.remove(c); }
     // roaming patrols to jump (or be jumped by)
     this.patrolT -= 0.5;

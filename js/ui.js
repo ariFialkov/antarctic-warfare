@@ -5,6 +5,7 @@ import { SkirmishMode, BRMode, OpenWorldMode, rollFate, BR_TABLE, BR_PLAYERS, SK
 import { X0, Z0, CELL, NX, NZ } from './world.js';
 import { audio } from './audio.js';
 import { ic } from './icons.js';
+import { ITEMS } from './game.js';
 import { buildMapArt, MAP_S } from './mapart.js';
 
 const KEY = 'antarctic-warfare-v1';
@@ -38,6 +39,7 @@ const REWARDS = [
   [/supplies/, () => ({ kind: 'pop', icon: 'crate', title: 'Supplies wrecked', tone: 'var(--sky)' })],
   [/Gondola/, () => ({ kind: 'pop', icon: 'blast', title: 'Gondola down', tone: 'var(--red)' })],
   [/installation/, () => ({ kind: 'pop', icon: 'blast', title: 'Installation out', tone: 'var(--red)' })],
+  [/stash/, () => ({ kind: 'pop', icon: 'coin', title: 'Frozen stash', tone: 'var(--gold)' })],
   [/fish/i, () => ({ kind: 'pop', icon: 'fish', title: 'Catch sold', tone: 'var(--teal)' })],
 ];
 const STREAK = ['Takedown', 'Double takedown', 'Triple takedown', 'Rampage', 'Unstoppable'];
@@ -248,7 +250,7 @@ export class UI {
       const hp = Math.ceil(Math.max(0, p.hp)), hf = $('hpFill'); hf.style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%'; hf.classList.toggle('low', p.hp < p.maxHp * 0.35);
       if (this.hpShown !== hp) { this.hpShown = hp; $('hpText').innerHTML = `${ic('heart')}${hp}<small>/ ${p.maxHp}</small>`; }
       $('wName').textContent = p.vehicle ? VEHICLES[p.vehicle.type].name : slot.def.name;
-      const am = p.vehicle ? '' : p.reload > 0 ? '<small>reloading</small>' : slot.def.type === 'melee' ? '<small>melee</small>' : `${slot.ammo}<small>/ ${slot.def.mag}</small>`; if (this.amShown !== am) { this.amShown = am; $('wAmmo').innerHTML = am; } $('wAmmo').classList.toggle('low', !p.vehicle && slot.def.type !== 'melee' && slot.ammo <= slot.def.mag * 0.25);
+      const shp = p.vehicle && VEHICLES[p.vehicle.type].ship, am = shp ? `<small>siege gun ${p.vehicle.cd3 > 0 ? Math.ceil(p.vehicle.cd3) + ' s' : 'ready'}</small>` : p.vehicle ? '' : p.reload > 0 ? '<small>reloading</small>' : slot.def.type === 'melee' ? '<small>melee</small>' : `${slot.ammo}<small>/ ${slot.def.mag}</small>`; if (this.amShown !== am) { this.amShown = am; $('wAmmo').innerHTML = am; } $('wAmmo').classList.toggle('low', !p.vehicle && slot.def.type !== 'melee' && slot.ammo <= slot.def.mag * 0.25);
       const sp = SPECIALS[p.cls.special], kind = p.model.kind, ab = kind === 'orca' ? 'blast' : kind === 'seal' ? 'wind' : 'dash';
       if (this.spShown !== sp.icon + ab) { this.spShown = sp.icon + ab; $('spIcon').innerHTML = ic(sp.icon); $('abIcon').innerHTML = ic(ab); $('btnSpecial').innerHTML = ic(sp.icon); $('btnAct').innerHTML = ic(ab); }
       $('spFill').style.height = clamp(p.specialCd / sp.cd * 100, 0, 100) + '%'; $('special').classList.toggle('ready', p.specialCd <= 0); $('btnSpecial').style.opacity = p.specialCd > 0 ? 0.4 : 1;
@@ -256,7 +258,8 @@ export class UI {
       if (this.topHtml !== info.top) $('topbar').innerHTML = this.topHtml = info.top;
       const ob = info.objective || ''; if (this.obShown !== ob) { this.obShown = ob; const w = ob.startsWith('WARN:'), el = $('objective'); el.classList.toggle('warn', w); el.innerHTML = (w ? ic('warn') : '') + esc(w ? ob.slice(5) : ob); }
       const dm = $('deadmsg'); dm.hidden = !info.dead; if (info.dead && this.dmShown !== info.dead) { this.dmShown = info.dead; const parts = info.dead.split(' · '); dm.innerHTML = `<b>${esc(parts[0])}</b><span>${esc(parts.slice(1).join(' · '))}</span>`; }
-      const p2 = $('prompt2'); p2.hidden = !info.prompt2; if (info.prompt2) p2.innerHTML = `<kbd>Q</kbd>${esc(info.prompt2)}`;
+      const q2 = shp ? (p.vehicle.cd3 > 0 ? null : 'Fire the siege gun') : info.prompt2, p2 = $('prompt2'); p2.hidden = !q2; if (q2) p2.innerHTML = `<kbd>Q</kbd>${esc(q2)}`;
+      let bh = ''; if (p.buff) for (const k in p.buff) { const left = p.buff[k] - g.time; if (left > 0) bh += `<div class="buff" style="--tone:${ITEMS[k].css}">${ic(ITEMS[k].icon)}<i style="width:${clamp(left / ITEMS[k].t * 100, 0, 100)}%"></i></div>`; } if (this.bfShown !== bh) { this.bfShown = bh; $('buffs').innerHTML = bh; }
       const pr = $('prompt'); pr.hidden = !info.prompt; if (info.prompt) pr.innerHTML = `<kbd>E</kbd>${esc(info.prompt)}`; $('btnUse').style.visibility = info.prompt ? 'visible' : 'hidden'; if (info.prompt) $('btnUse').textContent = info.prompt.split(' ')[0].toUpperCase();
       const dp = $('depth'), dv = p.under && p.alive ? (Math.max(0, -0.42 - p.pos.y)).toFixed(1) : null; dp.hidden = dv == null; if (dv != null && this.dpShown !== dv) { this.dpShown = dv; dp.innerHTML = `<small>Depth</small>${dv}<small>m</small>`; }
       this.coins(); $('crosshair').classList.toggle('foe', !!g.aimEnemy); $('crosshair').style.visibility = p.alive ? 'visible' : 'hidden';

@@ -204,9 +204,12 @@ function hands(m, c, relax, sway) { // right hand on the grip, left on the fore-
   if (m.melee) _t.set(-k.sh[0] - 0.1, k.sh[1] + k.rest[1] * k.l * 1.7, k.sh[2] + k.rest[2] * k.l * 1.7 + 0.12 + sway); else _t.set(FORE[0] * gs, FORE[1] * gs, FORE[2] * gs).applyEuler(g.rotation).add(g.position);
   ik2(B.flLu, B.flLl, -k.sh[0], k.sh[1], k.sh[2], _t, k.l, _pole.set(-1, -0.2, -0.7), k.rest, relax);
 }
+// Working a gun: `c.crew` runs 0 to 1 between shots. A flinch from the blast, a stoop for the next round, a swing up
+// to ram it home, then both hands back on the laying handles.
+function crewPose(c) { const L = c.crew, fire = Math.max(0, 1 - L / 0.1), ld = L > 0.1 && L < 0.82 ? (L - 0.1) / 0.72 : 0; return { fire, bend: ld ? Math.pow(Math.sin(ld * Math.PI), 1.3) * (ld < 0.5 ? 1 : 0.55) : 0, ram: ld > 0.5 ? Math.sin((ld - 0.5) * 2 * Math.PI) : 0 }; }
 const ANIM = {
   biped(m, c, dt, time) {
-    const B = m.B, s = m.st, k = m.cfg, D = s.dead, H = Math.max(s.prone, s.swim * k.swimTilt) * (1 - D), up = 1 - H, mv = s.move, ph = s.phase, sw = Math.sin(ph), pad = Math.max(s.prone, s.swim), seat = c.vehicle ? 1 : 0;
+    const B = m.B, s = m.st, k = m.cfg, D = s.dead, H = Math.max(s.prone, s.swim * k.swimTilt) * (1 - D), up = 1 - H, mv = s.move, ph = s.phase, sw = Math.sin(ph), pad = Math.max(s.prone, s.swim), seat = c.vehicle && c.crew == null ? 1 : 0;
     B.hips.position.y = k.hipY + up * Math.abs(sw) * 0.05 * mv - H * k.drop - s.swim * k.swimDrop + s.swim * Math.sin(time * 2 + m.seed) * 0.03 - D * 0.1;
     B.hips.rotation.set(H * k.tilt + up * mv * 0.1 + s.flinch * 0.1 + seat * 0.25, up * sw * 0.1 * mv, up * sw * 0.15 * mv - s.lean * 0.22 * up + D * 1.45);
     B.hips.scale.setScalar(1 + s.flinch * 0.05);
@@ -220,6 +223,9 @@ const ANIM = {
     const cp = B.hips.rotation.x + B.spine.rotation.x + B.chest.rotation.x, g = m.gun, gs = k.gunS;
     g.position.set(lerp(k.gunU[0], k.gunP[0], H) + D * 0.2, lerp(k.gunU[1], k.gunP[1], H) - D * 0.3 + (m.melee ? s.sw * 0.25 : 0), lerp(k.gunU[2], k.gunP[2], H) - c.recoil * 0.07);
     g.rotation.set(-s.aim - cp + D * 0.9 + (m.melee ? -0.7 + s.sw * 1.9 : 0), m.melee ? 0 : -0.06 * up, s.rl * 0.5);
+    if (c.crew != null) { const q = crewPose(c); g.visible = false;
+      B.spine.rotation.x += q.bend * 0.6 - q.fire * 0.28; B.chest.rotation.x += q.bend * 0.4 - q.fire * 0.22; B.chest.rotation.y += q.bend * 0.55; B.head.rotation.x += -q.bend * 0.5 + q.fire * 0.3 - s.aim * 0.25;
+      g.position.set(0.02 + q.bend * 0.3, k.gunU[1] + 0.14 - q.bend * 0.34 + q.fire * 0.3 + q.ram * 0.1, k.gunU[2] + 0.16 - q.bend * 0.2 - q.fire * 0.3 + q.ram * 0.16); g.rotation.set(-0.25 - q.fire * 0.9 + q.bend * 0.7, 0, 0); } else g.visible = true;
     hands(m, c, D * 0.8, sw * 0.14 * mv);
   },
   seal(m, c, dt, time) {
@@ -242,6 +248,9 @@ const ANIM = {
     const cp = B.pelvis.rotation.x + B.lumbar.rotation.x + B.thorax.rotation.x, g = m.gun;
     g.position.set(lerp(k.gunU[0], k.gunP[0], S) + D * 0.2, lerp(k.gunU[1], k.gunP[1], S) - (m.melee ? s.sw * 0.2 : 0), lerp(k.gunU[2], k.gunP[2], S) - c.recoil * 0.07 * (1 - S) + (m.melee ? s.sw * 0.2 : 0));
     g.rotation.set(-s.aim - cp + D * 0.8 + (m.melee ? -0.7 + s.sw * 1.9 : 0), 0, s.rl * 0.5);
+    if (c.crew != null) { const q = crewPose(c); g.visible = false;
+      B.thorax.rotation.x += q.bend * 0.5 - q.fire * 0.3; B.thorax.rotation.y += q.bend * 0.5; B.neck.rotation.x += -q.bend * 0.3 + q.fire * 0.25; B.head.rotation.x += -q.bend * 0.2 - s.aim * 0.2;
+      g.position.set(0.02 + q.bend * 0.28, k.gunU[1] + 0.12 - q.bend * 0.25 + q.fire * 0.25 + q.ram * 0.08, k.gunU[2] + 0.12 - q.bend * 0.2 - q.fire * 0.25 + q.ram * 0.14); g.rotation.set(-0.3 - q.fire * 0.8 + q.bend * 0.6, 0, 0); } else g.visible = true;
     hands(m, c, D * 0.8, gal * 0.1);
   },
   orca(m, c, dt, time) {

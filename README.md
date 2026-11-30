@@ -57,3 +57,10 @@ Orca bots find their way through the canals (`WaterNav` in `js/world.js`) and ea
 ## Interface
 
 The interface has its own look: stencilled display type (Big Shoulders Stencil), Barlow Semi Condensed for text, panels with cut corners, and a hand-drawn icon set in `js/icons.js` (no emoji anywhere). Fonts are vendored in `fonts/` under the SIL Open Font License. Class portraits and mode artwork in `img/` are rendered from the game's own models and scenes. The minimap and full map are drawn from a chart built once at start-up (`js/mapart.js`).
+
+## Caches, crews and the Leviathan
+
+- **Ice caches**: power-ups frozen into ice crystals (Overcharge, Frost plating, Krill ration, Jet flippers, Quick thaw and, in Open World, a Frozen stash). Break the ice with enough damage and walk over what was inside. See `ITEMS` in `js/game.js`.
+- **Gun crews**: anyone manning the mortar, cannon or howitzer in person stands at the breech and works it; orcas still fire by remote link.
+- **Leviathan**: the battleship at Blackfin Harbour can be boarded in Open World. It needs deep water, trains its turrets slowly, and carries a main battery, secondary guns and a siege gun that flattens buildings. See `shipGuns` in `js/game.js`.
+- Particles are soft sprites (`initParticles` in `js/game.js`): snow puffs, spray, bubbles, smoke, and flat ripples on the water.

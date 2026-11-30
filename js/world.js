@@ -76,7 +76,7 @@ function polyInfo(poly, px, py) {
 
 export class World {
   constructor(scene, quality) {
-    this.scene = scene; this.quality = quality; this.time = 0; this.colGrid = new Map(); this.breakGrid = new Map(); this.specials = []; this.fishSpots = [];
+    this.scene = scene; this.quality = quality; this.time = 0; this.colGrid = new Map(); this.breakGrid = new Map(); this.specials = []; this.fishSpots = []; this.smokes = [];
     const n = NX * NZ; this.H = new Float32Array(n); this.kind = new Uint8Array(n); this.coast = new Float32Array(n); this.aux = new Float32Array(n);
     this.locs = LOCATIONS.map(l => { const [x, z] = toWorld(l.px, l.py); return { ...l, x, z, R: 45 + 22 * l.size }; });
     // seals spread out; orca towns are canal archipelagos that may merge with neighbouring orca towns

@@ -108,7 +108,7 @@ export class Fx {
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const a = w.breakGrid.get(i * 10007 + j); if (!a) continue; for (const e of a) { if (e.obj.dead) continue; const d = Math.hypot(e.obj.wx - pos.x, e.obj.wz - pos.z) - e.obj.meta.r; if (d < radius) this.damageObj(e.mesh, e.obj, dmg * (1 - 0.6 * clamp(d / radius, 0, 1))); } }
     if (this.near(pos) && pos.y - w.h(pos.x, pos.z) < 1.2 && w.h(pos.x, pos.z) > 0 && radius >= 4) { w.normal(pos.x, pos.z, _n); _a.set(pos.x, w.h(pos.x, pos.z), pos.z); this.decal(this.scorch, _a, _n, radius * 1.0); this.crater(_a, _n, radius * 0.6); }
   }
-  damageObj(mesh, obj, d) { if (obj.dead) return; obj.hp -= d; if (obj.hp <= 0) this.destroyObj(mesh, obj); }
+  damageObj(mesh, obj, d) { if (obj.dead || (obj.meta.min && d < obj.meta.min)) return; obj.hp -= d; if (obj.hp <= 0) this.destroyObj(mesh, obj); }
   // flatten a prop into a sooty heap, free its colliders, and throw its pieces around
   destroyObj(mesh, obj) {
     const gm = this.game, who = this.lastOwner; if (who && who.isPlayer && gm.mode && gm.mode.onDestroy) { const l = gm.world.nearestLoc(obj.wx, obj.wz); if (Math.hypot(l.x - obj.wx, l.z - obj.wz) < l.R * 1.4) gm.mode.onDestroy('prop', l.f); }

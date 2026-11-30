@@ -53,3 +53,7 @@ Any battle with orcas in it is built round objectives that sit in the canals, so
 - **Supply barge** (Skirmish): a barge drifts through the canals toward the dock of whichever side has more fighters alongside it.
 
 Orca bots find their way through the canals (`WaterNav` in `js/world.js`) and each keeps its own bearing on a target, so a pod surrounds an island instead of bunching at one bank. Penguins and seals swim fast and take 30% less damage while swimming.
+
+## Interface
+
+The interface has its own look: stencilled display type (Big Shoulders Stencil), Barlow Semi Condensed for text, panels with cut corners, and a hand-drawn icon set in `js/icons.js` (no emoji anywhere). Fonts are vendored in `fonts/` under the SIL Open Font License. Class portraits and mode artwork in `img/` are rendered from the game's own models and scenes. The minimap and full map are drawn from a chart built once at start-up (`js/mapart.js`).

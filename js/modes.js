@@ -8,6 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { FACTIONS, CLASSES, VEHICLES, mulberry32, clamp, lerp, pick } from './data.js';
 import { audio } from './audio.js';
 import { Kit, bakedMat } from './kit.js';
+import { ic } from './icons.js';
 
 export const BR_TABLE = [[1, 0.05, 8], [2, 0.06, 4], [3, 0.08, 2], [4, 0.07, 1], [5, 0.07, 1]]; // place, probability, payout multiplier
 export const LIFE_TABLE = [[0.28, 0.35], [0.6, 0.25], [1, 0.2], [1.5, 0.1], [2.5, 0.06], [4, 0.03], [8, 0.01]]; // Open World life: earnings as a multiple of the hospital fee, probability (expected 0.948)
@@ -98,21 +99,21 @@ export class SkirmishMode {
     if (this.buoys) for (const b of this.buoys) { b.mesh.position.y = 0.1 + Math.sin(t * 1.4 + b.x) * 0.12; b.mesh.rotation.z = Math.sin(t * 1.1 + b.z) * 0.06; b.ring.material.color.set(b.fuse > 0 && Math.sin(t * 14) > 0 ? 0xff4a4a : TEAM_COL[this.oT]); }
     if (!bg) return;
     if (bg.push) { const dk = this.dock[bg.push]; if (this.nav.dir(bg.x, bg.z, dk.x, dk.z, _v1)) { bg.x += _v1.x * 3.4 * dt; bg.z += _v1.z * 3.4 * dt; let da = Math.atan2(_v1.x, _v1.z) - bg.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); bg.yaw += clamp(da, -1.2 * dt, 1.2 * dt); }
-      if (dist2(bg, dk) < 9) { const won = bg.push === 'A'; this.game.ui.toast(won ? 'Barge delivered to your dock! (enemy −4)' : '⚠ The enemy landed the barge at their dock (−4)'); audio.coin(); this.drain(won ? 'B' : 'A', 4); bg.x = bg.sx; bg.z = bg.sz; bg.push = null; } }
+      if (dist2(bg, dk) < 9) { const won = bg.push === 'A'; this.game.ui.toast(won ? 'Barge delivered to your dock! (enemy −4)' : 'WARN:The enemy landed the barge at their dock (−4)'); audio.coin(); this.drain(won ? 'B' : 'A', 4); bg.x = bg.sx; bg.z = bg.sz; bg.push = null; } }
     bg.mesh.position.set(bg.x, -0.2 + Math.sin(t * 1.3) * 0.08, bg.z); bg.mesh.rotation.y = bg.yaw; bg.ring.position.set(bg.x, 0.3, bg.z); bg.ring.material.color.set(TEAM_COL[bg.push]);
   }
   wetTick() {
     const g = this.game, near = (p, r) => { let a = 0, b = 0; for (const c of g.chars) if (c.alive && dist2(c.pos, p) < r + c.r * 0.5) c.team === 'A' ? a++ : b++; return a > b ? 'A' : b > a ? 'B' : null; };
     this.dr++;
     if (this.pts) {
-      for (const pt of this.pts) { const h = near(pt, 16); if (h && h !== pt.owner) { if (++pt.cap >= 5) { pt.owner = h; pt.cap = 0; g.ui.toast(h === 'A' ? `Lock ${pt.name} is yours!` : `⚠ Lock ${pt.name} has fallen to the enemy`); } } else pt.cap = Math.max(0, pt.cap - 1); pt.ring.material.color.set(TEAM_COL[pt.owner]); }
+      for (const pt of this.pts) { const h = near(pt, 16); if (h && h !== pt.owner) { if (++pt.cap >= 5) { pt.owner = h; pt.cap = 0; g.ui.toast(h === 'A' ? `Lock ${pt.name} is yours!` : `WARN:Lock ${pt.name} has fallen to the enemy`); } } else pt.cap = Math.max(0, pt.cap - 1); pt.ring.material.color.set(TEAM_COL[pt.owner]); }
       if (this.dr >= 7) { this.dr = 0; const na = this.pts.filter(p => p.owner === 'A').length, nb = this.pts.filter(p => p.owner === 'B').length; if (na !== nb) this.drain(na > nb ? 'B' : 'A', Math.abs(na - nb) >= 3 ? 2 : 1); }
     } else if (this.buoys) {
       for (const b of this.buoys) {
         if (!b.alive) { if (--b.t <= 0) { const p = this.pickSpots(1, 40, this.buoys.filter(o => o.alive))[0]; if (p) { b.x = p.x; b.z = p.z; b.alive = true; b.mesh.visible = b.ring.visible = true; b.mesh.position.set(p.x, 0.1, p.z); b.ring.position.set(p.x, 0.3, p.z); g.ui.toast(this.oT === 'A' ? 'A fresh sonar buoy is anchored' : 'The pod has anchored another sonar buoy'); } else b.t = 5; } continue; }
         let n = 0; for (const c of g.chars) if (c.alive && c.team === this.lT && dist2(c.pos, b) < 7.5 + c.r * 0.5) n++;
         b.fuse = n ? b.fuse + 1 : Math.max(0, b.fuse - 0.5);
-        if (b.fuse >= 4) { b.alive = false; b.t = 14; b.fuse = 0; b.mesh.visible = b.ring.visible = false; g.explode(_v1.set(b.x, 1, b.z), 5, 0, null); g.ui.toast(this.lT === 'A' ? 'Sonar buoy scuttled! (enemy −3)' : '⚠ They scuttled one of our sonar buoys (−3)'); this.drain(this.oT, 3); if (this.over) return; }
+        if (b.fuse >= 4) { b.alive = false; b.t = 14; b.fuse = 0; b.mesh.visible = b.ring.visible = false; g.explode(_v1.set(b.x, 1, b.z), 5, 0, null); g.ui.toast(this.lT === 'A' ? 'Sonar buoy scuttled! (enemy −3)' : 'WARN:They scuttled one of our sonar buoys (−3)'); this.drain(this.oT, 3); if (this.over) return; }
       }
       if (this.dr >= 10) { this.dr = 0; if (this.buoys.some(b => b.alive)) this.drain(this.lT, 1); }
     } else if (this.barge) this.barge.push = near(this.barge, 17);
@@ -136,7 +137,7 @@ export class SkirmishMode {
   fireSupport() { // visible fire mission against the side fated to lose
     const g = this.game, foes = g.chars.filter(c => c.alive && c.team === this.loser && !c.isPlayer); if (!foes.length) return;
     const t = pick(foes), owner = g.chars.find(c => c.alive && c.team === this.winner && !c.isPlayer) || null;
-    g.callStrike(t.pos, owner, 7, 8, 1.2, 130); if (this.winner === 'A') g.ui.toast('Friendly fire mission inbound!'); else g.ui.toast('⚠ Enemy fire mission inbound!');
+    g.callStrike(t.pos, owner, 7, 8, 1.2, 130); if (this.winner === 'A') g.ui.toast('Friendly fire mission inbound!'); else g.ui.toast('WARN:Enemy fire mission inbound!');
   }
   update(dt) {
     const g = this.game, p = g.player; if (this.over) return; this.t += dt;
@@ -244,7 +245,7 @@ export class BRMode {
     this.over = true; const g = this.game, pl = this.place; g.player.inv = 1e9; g.zoneMesh.visible = false;
     g.ui.result({ title: pl === 1 ? 'LAST ONE STANDING!' : `#${pl} of ${BR_PLAYERS}`, win: this.fate.mult >= 1, sub: `${this.loc.name} · ${this.lobby === 'own' ? FACTIONS[this.faction].name + ' only' : 'All animals'}`, payout: Math.round(this.stake * this.fate.mult), stake: this.stake, kills: g.player.kills });
   }
-  hud() { const g = this.game, out = g.player.alive && dist2(g.player.pos, this.zone) > this.zone.r; return { top: `<span>🐧 ${this.alive()} alive</span><span>☠ ${g.player.kills}</span>`, objective: out ? '⚠ You are in the blizzard! Get inside the zone' : 'Survive. Stay inside the blizzard wall.', dead: !g.player.alive ? 'Eliminated' : null, zone: this.zone }; }
+  hud() { const g = this.game, out = g.player.alive && dist2(g.player.pos, this.zone) > this.zone.r; return { top: `<span>${ic('user')}${this.alive()} <small>alive</small></span><span>${ic('ko')}${g.player.kills}</span>`, objective: out ? 'WARN:You are in the blizzard! Get inside the zone' : 'Survive. Stay inside the blizzard wall.', dead: !g.player.alive ? 'Eliminated' : null, zone: this.zone }; }
   markers() { return []; }
 }
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -292,7 +293,7 @@ export class OpenWorldMode {
   earn(frac, label) {
     const r = this.round, g = this.game; if (!r || r.fated || !g.player.alive) return 0;
     let amt = Math.max(1, Math.round(frac * PAY_BASE)); const left = r.P - r.earned, last = amt >= left; if (last) amt = left;
-    if (amt > 0) { r.earned += amt; this.wallet.coins += amt; this.profile.stats.banked += amt; g.ui.toast(`+${amt}  ${label}`); audio.coin(); }
+    if (amt > 0) { r.earned += amt; this.wallet.coins += amt; this.profile.stats.banked += amt; g.ui.reward(amt, label); audio.coin(); }
     if (last) this.triggerFate(); else this.save();
     return amt;
   }
@@ -303,10 +304,10 @@ export class OpenWorldMode {
     const ef = pick(ENEMY_OF[this.faction]), kind = pick(['assault', 'assault', 'snipers', 'ambush', 'barrage']), F = FACTIONS[ef].name, hs = [], w = g.world;
     const add = (dist, ang, cls) => { const pt = w.landPointNear(p.pos.x + Math.sin(ang) * dist, p.pos.z + Math.cos(ang) * dist, 0, 8, Math.random, true); let f = ef; if (f === 'orcas' && !w.waterPointNear(pt.x, pt.z, 120)) f = 'walrus'; const c = g.spawn({ faction: f, cls, team: 'hunters', x: pt.x, z: pt.z }); c.ai.forced = p; c.ai.sight = 500; c.ai.rush = true; c.accMul = 0.35; c.resist = 0.15; c.floorHp = 1; c.dmgMul = 0.8; hs.push(c); };
     const a0 = Math.random() * 6.28;
-    if (kind === 'assault') { for (let i = 0; i < 7; i++) add(62 + Math.random() * 20, a0 + i * 0.9); g.ui.toast(`⚠ ${F} strike team closing in on you!`); }
-    else if (kind === 'snipers') { for (let i = 0; i < 3; i++) add(95 + Math.random() * 25, a0 + i * 2.1, SNIPER[ef]); g.ui.toast(`⚠ ${F} snipers have you ranged!`); }
-    else if (kind === 'ambush') { for (let i = 0; i < 4; i++) add(20 + Math.random() * 8, g.camYaw + Math.PI + (i - 1.5) * 0.5); g.ui.toast(`⚠ Ambush! ${F} raiders are right behind you!`); }
-    else { for (let i = 0; i < 2; i++) add(110, a0 + i * 3, SNIPER[ef]); g.ui.toast(`⚠ ${F} artillery has zeroed your position!`); }
+    if (kind === 'assault') { for (let i = 0; i < 7; i++) add(62 + Math.random() * 20, a0 + i * 0.9); g.ui.toast(`WARN:${F} strike team closing in on you!`); }
+    else if (kind === 'snipers') { for (let i = 0; i < 3; i++) add(95 + Math.random() * 25, a0 + i * 2.1, SNIPER[ef]); g.ui.toast(`WARN:${F} snipers have you ranged!`); }
+    else if (kind === 'ambush') { for (let i = 0; i < 4; i++) add(20 + Math.random() * 8, g.camYaw + Math.PI + (i - 1.5) * 0.5); g.ui.toast(`WARN:Ambush! ${F} raiders are right behind you!`); }
+    else { for (let i = 0; i < 2; i++) add(110, a0 + i * 3, SNIPER[ef]); g.ui.toast(`WARN:${F} artillery has zeroed your position!`); }
     this.fate = { t: 0, snipe: 0, shell: 0.4, kind, hunters: hs, sure: kind === 'snipers' ? 3.5 : kind === 'ambush' ? 7 : 9.5 }; audio.lose();
   }
   settle() { // the life is over: charge the fee and open the next round
@@ -340,7 +341,7 @@ export class OpenWorldMode {
       if (this.round.fated) this.settle(); else { this.lastLife = { fee: 0, earned: this.round.earned }; this.fishing = null; this.respawnT = 5.5; }
       return; }
     if (k && k.isPlayer && v.team !== 'hunters') { this.profile.stats.kills++; const m = this.mission; this.earn(PAY.kill, `${v.name} down`); if (!this.round.fated && m && m === this.mission) { if (m.type === 'bounty' && ++m.done >= m.n) this.completeMission(); else if (m.type === 'raid' && v.tag === m.loc.id && ++m.done >= m.n) this.completeMission(); } }
-    if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('⚔ Battle won! The line holds.'); this.endBattle(); this.earn(PAY.battle, 'Battle bonus'); }
+    if (this.battle && this.battle.foes.includes(v) && this.battle.foes.every(c => !c.alive)) { g.ui.toast('BATTLE:Battle won! The line holds.'); this.endBattle(); this.earn(PAY.battle, 'Battle bonus'); }
   }
   // wrecking things that belong to a hostile faction pays
   onDestroy(kind, f, v) {
@@ -386,14 +387,14 @@ export class OpenWorldMode {
         const friends = this.squad(this.faction, mine ? wp.x : sh.x, mine ? wp.z : sh.z, 4, home), foes = this.squad(ef, mine ? sh.x : wp.x, mine ? sh.z : wp.z, 5, home);
         for (const c of friends.concat(foes)) { c.ai.push = true; c.ai.obj = { x: wp.x, z: wp.z, r: c.waterOnly ? 20 : 5 }; }
         this.battle = { x: wp.x, z: wp.z, foes, buoy: { fuse: 0, mine }, mesh };
-        g.ui.toast(mine ? `⚔ ${FACTIONS[ef].name} raiders are swimming for our sonar buoy near ${w.nearestLoc(wp.x, wp.z).name}! Defend it.` : `⚔ Orcas have anchored a sonar buoy near ${w.nearestLoc(wp.x, wp.z).name}! Swim alongside it for 4 seconds to scuttle it, or drive the pod off.`);
-      } else { const home = { x: bx, z: bz, r: 22 }; this.squad(this.faction, bx - 14, bz, 4, home); this.battle = { x: bx, z: bz, foes: this.squad(ef === 'orcas' ? pick(ENEMY_OF[this.faction].filter(f => f !== 'orcas')) : ef, bx + 14, bz, 5, home) }; g.ui.toast(`⚔ ${FACTIONS[this.battle.foes[0].faction].name} are attacking near ${w.nearestLoc(bx, bz).name}! Your faction needs you.`); } }
+        g.ui.toast(mine ? `BATTLE:${FACTIONS[ef].name} raiders are swimming for our sonar buoy near ${w.nearestLoc(wp.x, wp.z).name}! Defend it.` : `BATTLE:Orcas have anchored a sonar buoy near ${w.nearestLoc(wp.x, wp.z).name}! Swim alongside it for 4 seconds to scuttle it, or drive the pod off.`);
+      } else { const home = { x: bx, z: bz, r: 22 }; this.squad(this.faction, bx - 14, bz, 4, home); this.battle = { x: bx, z: bz, foes: this.squad(ef === 'orcas' ? pick(ENEMY_OF[this.faction].filter(f => f !== 'orcas')) : ef, bx + 14, bz, 5, home) }; g.ui.toast(`BATTLE:${FACTIONS[this.battle.foes[0].faction].name} are attacking near ${w.nearestLoc(bx, bz).name}! Your faction needs you.`); } }
     const bt = this.battle;
     if (bt && bt.buoy) { bt.mesh.position.y = 0.1 + Math.sin(this.t * 1.4) * 0.12; let n = 0; for (const c of g.chars) if (c.alive && !c.waterOnly && dist2(c.pos, bt) < 8 && (bt.buoy.mine ? bt.foes.includes(c) : c.isPlayer || c.faction === this.faction)) n++;
       if (n && !bt.buoy.fuse && !bt.buoy.mine && dist2(p.pos, bt) < 8) g.ui.toast('Setting the scuttling charge… hold here.');
       bt.buoy.fuse = n ? bt.buoy.fuse + 0.5 : Math.max(0, bt.buoy.fuse - 0.25);
       if (bt.buoy.fuse >= (bt.buoy.mine ? 9 : 4)) { g.explode(_v1.set(bt.x, 1, bt.z), 5, 0, null); for (const c of bt.foes) if (c.alive) { c.ai.passive = true; c.gone = 7; }
-        if (bt.buoy.mine) g.ui.toast('The raiders scuttled our sonar buoy and slipped away.'); else { g.ui.toast('⚔ Sonar buoy scuttled! The pod withdraws.'); this.earn(PAY.battle, 'Battle bonus'); }
+        if (bt.buoy.mine) g.ui.toast('The raiders scuttled our sonar buoy and slipped away.'); else { g.ui.toast('BATTLE:Sonar buoy scuttled! The pod withdraws.'); this.earn(PAY.battle, 'Battle bonus'); }
         this.endBattle(); } }
     if (this.battle && dist2(this.battle, p.pos) > 420) this.endBattle();
     const m = this.mission;
@@ -405,8 +406,8 @@ export class OpenWorldMode {
     if (p.alive) { if (p.vehicle) prompt = g.hitchTarget(p.vehicle) ? 'Hitch trailer' : p.remote ? 'Unlink' : 'Exit vehicle'; else if (nv) prompt = p.waterOnly ? 'Link: ' + VEHICLES[nv.type].name : VEHICLES[nv.type].fixed ? 'Man the gun' : nv.f && this.rel(nv.f, this.faction) ? 'Steal ' + VEHICLES[nv.type].name : 'Drive'; else if (this.fishSpot() && !this.fate) prompt = this.fishing ? null : 'Fish'; else if (dist2(l.board, p.pos) < this.reach()) prompt = 'Mission Board';
       if (p.vehicle && p.vehicle.towing) prompt2 = g.towAction(p.vehicle).kind === 'release' ? 'Release Manta into the water' : 'Unhitch trailer'; else { const o = this.tradeOffer(); if (o) prompt2 = `Trade in ${o.name} (+${o.amt})`; } }
     const stolen = p.vehicle && p.vehicle.f && this.rel(p.vehicle.f, this.faction) && !p.remote;
-    return { top: `<span>💰 +${r.earned} since last bill</span>${this.profile.fish ? `<span>🐟 ${this.profile.fish}</span>` : ''}`,
-      objective: this.fate ? '⚠ You are being hunted. There is nowhere to run.' : this.fishing ? 'Fishing… hold still' : stolen ? `Stolen ${VEHICLES[p.vehicle.type].name}: drive it to one of your faction's towns to trade it in` : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '',
+    return { top: `<span>${ic('coin')}+${r.earned} <small>since last bill</small></span>${this.profile.fish ? `<span>${ic('fish')}${this.profile.fish}</span>` : ''}`,
+      objective: this.fate ? 'WARN:You are being hunted. There is nowhere to run.' : this.fishing ? 'Fishing… hold still' : stolen ? `Stolen ${VEHICLES[p.vehicle.type].name}: drive it to one of your faction's towns to trade it in` : m ? m.text + (m.n ? ` (${m.done}/${m.n})` : '') + (m.loc ? ` · ${Math.round(dist2(m.loc, p.pos))}m` : '') : '',
       dead: !p.alive ? (this.lastLife && this.lastLife.fee ? `WASTED · Hospital bill −${this.lastLife.fee}` : 'KNOCKED OUT · Hospital bill: free this time') + ` · back in ${Math.ceil(Math.max(0, this.respawnT))}…` : null, prompt, prompt2, locked: !!this.fate && p.alive };
   }
   markers() { const out = []; if (this.mission && this.mission.loc) out.push({ x: this.mission.loc.x, z: this.mission.loc.z, col: '#ffd23a' }); if (this.battle) out.push({ x: this.battle.x, z: this.battle.z, col: '#ff4a4a' }); return out; }

@@ -304,6 +304,7 @@ export class Game {
     v.model.root.rotateZ(0.1 + Math.random() * 0.1); v.model.root.rotateX((Math.random() - 0.5) * 0.12); v.model.root.position.y -= VEH[v.type].water ? 0.5 : 0.12;
     _pv.set(v.pos.x, v.pos.y + 1.2, v.pos.z); const pd = this.player ? _pv.distanceTo(this.player.pos) : 999; audio.explode(pd); if (pd < 40) this.shake = Math.max(this.shake, 0.6);
     this.puff(_pv.x, _pv.y, _pv.z, 20, 0xffffff, 6, 0.9); this.fx.debris(_pv, UP, 14, 0x38404f, 9, 0.3); this.fx.debris(_pv, UP, 8, FACTIONS[v.f] ? FACTIONS[v.f].color : 0x8a96a8, 8, 0.22);
+    if (by && by.isPlayer) this.ui.pop({ icon: 'blast', title: 'Wrecked', sub: VEH[v.type].name, key: 'wreck:' + VEH[v.type].name, tone: 'var(--red)' });
     if (by && by.isPlayer && this.mode.onDestroy) this.mode.onDestroy('vehicle', v.f, v);
   }
   enterVehicle(c, v) { c.vehicle = v; v.driver = c; c.vel.set(0, 0, 0); c.remote = !!c.waterOnly; if (c.isPlayer) { if (c.remote) this.ui.toast(`Echolocation link: ${VEH[v.type].name}`); if (VEH[v.type].gun2) this.ui.toast('Right mouse / aim button fires the bow machine guns'); } }

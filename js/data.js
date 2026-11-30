@@ -72,10 +72,10 @@ export const WEAPONS = {
 
 // special: grenade | strike | heal | dash
 export const SPECIALS = {
-  grenade: { name: 'Snowball Frag', cd: 9, icon: '💣' },
-  strike:  { name: 'Fire Mission', cd: 28, icon: '🎯' },
-  heal:    { name: 'Field Kit', cd: 18, icon: '✚' },
-  dash:    { name: 'Belly Rush', cd: 7, icon: '💨' },
+  grenade: { name: 'Snowball Frag', cd: 9, icon: 'grenade' },
+  strike:  { name: 'Fire Mission', cd: 28, icon: 'target' },
+  heal:    { name: 'Field Kit', cd: 18, icon: 'medkit' },
+  dash:    { name: 'Belly Rush', cd: 7, icon: 'wind' },
 };
 
 export const CLASSES = {

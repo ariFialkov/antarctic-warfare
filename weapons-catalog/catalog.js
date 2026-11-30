@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { FACTIONS, CLASSES, WEAPONS, SPECIALS, VEHICLES } from '../js/data.js';
 import { weaponMesh, makeVehicle } from '../js/models.js';
 import { makeChar } from '../js/animals.js';
+import { ic } from '../js/icons.js';
 
 const $ = s => document.querySelector(s), main = $('#main'), jobs = [];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -18,7 +19,7 @@ const n1 = v => (Math.round(v * 10) / 10).toString(), tint = f => `style="--tint
 const bar = (label, v, max, text) => `<div class="bar"><span>${label}</span><i style="--w:${Math.max(3, Math.min(100, v / max * 100))}%"></i><b>${text ?? n1(v)}</b></div>`;
 const rows = r => `<table>${r.filter(Boolean).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
 let seq = 0;
-const card = (f, title, sub, body, job, tagText) => { const id = 'pic' + seq++; if (job) jobs.push([id, job]); return `<article class="card" data-f="${f}" ${tint(f)}><div class="pic ${job ? 'wait' : ''}" id="${id}">${job ? '' : `<span class="ico">${sub.ico}</span>`}<span class="tag">${esc(tagText || FACTIONS[f].name)}</span></div><div class="body"><h4>${esc(title)}</h4>${body}</div></article>`; };
+const card = (f, title, sub, body, job, tagText) => { const id = 'pic' + seq++; if (job) jobs.push([id, job]); return `<article class="card" data-f="${f}" ${tint(f)}><div class="pic ${job ? 'wait' : ''}" id="${id}">${job ? '' : `<span class="ico">${ic(sub.ico)}</span>`}<span class="tag">${esc(tagText || FACTIONS[f].name)}</span></div><div class="body"><h4>${esc(title)}</h4>${body}</div></article>`; };
 
 // who carries what
 const users = {}; for (const f in CLASSES) for (const c of CLASSES[f]) for (const w of c.w) (users[w] = users[w] || []).push({ f, c });
@@ -69,5 +70,5 @@ function char(f, c) {
 function weapon(id) { const g = weaponMesh(id); g.rotation.z = 0.12; return snap(g, V(1, 0.28, 0.3), 0.62, false); }
 function vehicle(id, v) { const m = makeVehicle(id, FACTIONS[v.f].color); if (m.turret) m.turret.rotation.y = -0.35; if (m.elev) m.elev.rotation.x = -0.12; return snap(m.root, V(0.85, 0.42, 1), 0.76, !v.water); }
 (function next() { const j = jobs.shift(); if (!j) return; const el = document.getElementById(j[0]); el.classList.remove('wait');
-  if (renderer) { try { const img = new Image(); img.alt = el.parentNode.querySelector('h4').textContent; img.src = j[1](); el.prepend(img); } catch (e) { console.error(e); el.insertAdjacentHTML('afterbegin', '<span class="ico">❄</span>'); } } else el.insertAdjacentHTML('afterbegin', '<span class="ico">❄</span>');
+  if (renderer) { try { const img = new Image(); img.alt = el.parentNode.querySelector('h4').textContent; img.src = j[1](); el.prepend(img); } catch (e) { console.error(e); el.insertAdjacentHTML('afterbegin', `<span class="ico">${ic('snow')}</span>`); } } else el.insertAdjacentHTML('afterbegin', `<span class="ico">${ic('snow')}</span>`);
   setTimeout(next, 0); })();

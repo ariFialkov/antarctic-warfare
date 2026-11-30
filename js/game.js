@@ -233,15 +233,41 @@ export class Game {
       vertexShader: 'attribute vec3 aCol; attribute vec3 aDat; uniform float uS; varying vec3 vC; varying float vA; varying float vK; void main(){ vC=aCol; vA=aDat.y; vK=aDat.z; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=clamp(aDat.x*uS/max(0.3,-mv.z),1.0,420.0); gl_Position=projectionMatrix*mv; }',
       fragmentShader: 'varying vec3 vC; varying float vA; varying float vK; void main(){ vec2 q=gl_PointCoord*2.0-1.0; float r=length(q); if(r>1.0) discard; float a; vec3 c=vC; if(vK<0.5){ a=smoothstep(1.0,0.25,r); c=mix(vC*0.86,vC,smoothstep(0.6,-0.6,q.y)); } else if(vK<1.5){ float rim=smoothstep(0.62,0.92,r)*smoothstep(1.0,0.94,r); float hl=smoothstep(0.34,0.0,length(q-vec2(-0.36,-0.4))); a=0.16+rim*0.75+hl*0.85; c=mix(vC,vec3(1.0),hl); } else if(vK<2.5){ a=smoothstep(1.0,0.55,r); } else { a=pow(smoothstep(1.0,0.0,r),1.4); c=mix(vC*0.8,vC,smoothstep(0.7,-0.7,q.y)); } gl_FragColor=vec4(c,a*vA); }' }));
     this.pMesh.frustumCulled = false; this.pMesh.renderOrder = 6; g.setDrawRange(0, 0); this.scene.add(this.pMesh);
-    this.ripMesh = new THREE.InstancedMesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 90);
+    // foam patches: soft-edged discs that spread a little and fade (splashes, slams)
+    const fg = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), fc = new Float32Array(fg.attributes.position.count * 3); fc[0] = fc[1] = fc[2] = 1; fg.setAttribute('color', new THREE.BufferAttribute(fc, 3));
+    this.ripMesh = new THREE.InstancedMesh(fg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 90);
+    // wakes: ribbons of white water laid on the surface behind anything moving through it
+    const WN = this.WN = 15000, wg = new THREE.BufferGeometry(); this.wPos = new Float32Array(WN * 3); this.wDat = new Float32Array(WN * 2); wg.setAttribute('position', new THREE.BufferAttribute(this.wPos, 3)); wg.setAttribute('aD', new THREE.BufferAttribute(this.wDat, 2)); wg.setDrawRange(0, 0);
+    this.wU = { t: { value: 0 } };
+    this.wakeMesh = new THREE.Mesh(wg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.wU,
+      vertexShader: 'attribute vec2 aD; varying vec2 vD; varying vec3 vW; void main(){ vD=aD; vW=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader: 'uniform float t; varying vec2 vD; varying vec3 vW; void main(){ float e=1.0-vD.y*vD.y; float n=sin(vW.x*2.3+t*1.7+sin(vW.z*1.9)*1.3)*sin(vW.z*2.1-t*1.3+sin(vW.x*1.7)*1.5); float n2=sin(vW.x*6.1-t*2.3+sin(vW.z*4.3)*1.7)*sin(vW.z*5.7+t*1.9+sin(vW.x*3.9)*1.4); float f=smoothstep(-0.6,0.55,n*0.7+n2*0.5+e*0.8-0.3); gl_FragColor=vec4(vec3(0.95,0.98,1.0),vD.x*sqrt(e)*(0.22+0.78*f)); }' }));
+    this.wakeMesh.frustumCulled = false; this.wakeMesh.renderOrder = 4; this.scene.add(this.wakeMesh);
     this.ripMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(90 * 3), 3); this.ripMesh.frustumCulled = false; this.ripMesh.count = 0; this.ripMesh.renderOrder = 5; this.scene.add(this.ripMesh); this.ripples = [];
+  }
+  // A wake is a short history of where something has been. Each sample remembers its own sideways direction, so the
+  // wake bends with the swimmer. From it come a churned strip straight behind and two arms that spread at the angle a
+  // real wake does, every strip narrowing and thinning with age until it is gone.
+  wakeSample(o, x, z, yaw, r, v, life) { const wk = o.wk || (o.wk = []), l = wk[0]; if (l && (x - l.x) ** 2 + (z - l.z) ** 2 < (0.25 + r * 0.3) ** 2) return; wk.unshift({ x, z, px: Math.cos(yaw), pz: -Math.sin(yaw), r, v, t: this.time, life }); if (wk.length > 34) wk.pop(); }
+  updateWakes(dt) {
+    const P = this.wPos, D = this.wDat, cp = this.camera.position, T = this.time; let n = 0; this.wU.t.value = T;
+    const quad = (ax, az, aa, bx, bz, ba, cx, cz, ca, dx, dz, da) => { if (n + 6 > this.WN) return; const put = (x, z, al, e) => { P[n * 3] = x; P[n * 3 + 1] = 0.04; P[n * 3 + 2] = z; D[n * 2] = al; D[n * 2 + 1] = e; n++; }; put(ax, az, aa, -1); put(bx, bz, ba, 1); put(cx, cz, ca, -1); put(bx, bz, ba, 1); put(dx, dz, da, 1); put(cx, cz, ca, -1); };
+    const draw = (o) => { const wk = o.wk; while (wk.length && T - wk[wk.length - 1].t > wk[wk.length - 1].life) wk.pop(); if (wk.length < 2 || (wk[0].x - cp.x) ** 2 + (wk[0].z - cp.z) ** 2 > 190 * 190) return;
+      for (const [side, isArm] of [[0, 0], [-1, 1], [1, 1]]) { let px0 = 0, pz0 = 0, qx0 = 0, qz0 = 0, a0 = 0;
+        for (let i = 0; i < wk.length; i++) { const s = wk[i], age = T - s.t, k = clamp(age / s.life, 0, 1), head = Math.min(1, age / 0.25);
+          const lat = isArm ? side * (s.r * 0.55 + Math.min(0.36 * s.v, 3.2 + s.r * 1.5) * age) : 0, half = isArm ? (s.r * 0.6 * Math.pow(1 - k, 1.4) + 0.07) * (0.3 + 0.7 * head) : s.r * (0.12 + 0.85 * Math.pow(1 - k, 0.8)) * (0.3 + 0.7 * head), al = (isArm ? 0.9 * Math.pow(1 - k, 1.9) : 0.85 * Math.pow(1 - k, 1.5)) * (0.25 + 0.75 * head) * Math.min(1, s.v / 4);
+          const cx = s.x + s.px * lat, cz = s.z + s.pz * lat, px = cx - s.px * half, pz = cz - s.pz * half, qx = cx + s.px * half, qz = cz + s.pz * half;
+          if (i > 0) quad(px0, pz0, a0, qx0, qz0, a0, px, pz, al, qx, qz, al); px0 = px; pz0 = pz; qx0 = qx; qz0 = qz; a0 = al; } } };
+    for (const c of this.chars) { if (c.alive && c.swim && !c.under && !c.vehicle) { const v = Math.hypot(c.vel.x, c.vel.z); if (v > 1.2) { const by = c.bodyYaw == null ? c.yaw : c.bodyYaw, back = (c.len || 0) * 0.6; this.wakeSample(c, c.pos.x - Math.sin(by) * back, c.pos.z - Math.cos(by) * back, Math.atan2(c.vel.x, c.vel.z), c.r * (c.len ? 1.25 : 1), v, 1.5 + Math.min(1.3, v * 0.1)); } } if (c.wk && c.wk.length) draw(c); }
+    for (const v of this.vehicles) { const s = VEH[v.type]; if (s.water && !v.dead && Math.abs(v.speed) > 1.5 && this.world.h(v.pos.x, v.pos.z) < -0.3) { const hl = s.ship ? 40 : s.r * 0.9, dir = v.speed > 0 ? 1 : -1; this.wakeSample(v, v.pos.x + Math.sin(v.yaw) * hl * dir * (s.ship ? 1 : -0.3), v.pos.z + Math.cos(v.yaw) * hl * dir * (s.ship ? 1 : -0.3), v.yaw, s.ship ? 8 : s.r * 0.7, Math.abs(v.speed), s.ship ? 9 : 3.2); } if (v.wk && v.wk.length) draw(v); }
+    const g = this.wakeMesh.geometry; g.setDrawRange(0, n); g.attributes.position.needsUpdate = true; g.attributes.aD.needsUpdate = true;
   }
   // kinds: 0 soft puff, 1 bubble, 2 spray droplet, 3 smoke
   part(o) { if (this.puffs.length < this.PN - 10) this.puffs.push(Object.assign({ vx: 0, vy: 0, vz: 0, life: 0, max: 0.6, size: 0.4, col: 0xffffff, k: 0, g: 0, grow: 1, a: 0.85, drag: 0 }, o)); }
   puff(x, y, z, n, col, spread = 2, size = 0.5) { for (let i = 0; i < n; i++) this.part({ x, y, z, vx: (Math.random() - 0.5) * spread * 2, vy: Math.random() * spread * 1.2, vz: (Math.random() - 0.5) * spread * 2, max: 0.4 + Math.random() * 0.5, size: size * (1.1 + Math.random() * 1.2), col, g: 4, grow: 1.9, drag: 1.5 }); }
   drop(x, y, z, n, up = 6, spread = 2, size = 0.14) { for (let i = 0; i < n; i++) this.part({ x: x + (Math.random() - 0.5) * spread * 0.4, y, z: z + (Math.random() - 0.5) * spread * 0.4, vx: (Math.random() - 0.5) * spread * 2, vy: up * (0.45 + Math.random() * 0.75), vz: (Math.random() - 0.5) * spread * 2, max: 0.7 + Math.random() * 0.9, size: size * (0.6 + Math.random()), col: 0xe6f6ff, k: 2, g: 15, grow: 0.7, a: 0.95, sea: 1 }); }
   smoke(x, y, z, big) { this.part({ x, y, z, vx: 0.35 + Math.random() * 0.3, vy: 0.9 + Math.random() * 0.5, vz: 0.15 + Math.random() * 0.2, max: big ? 5.5 : 4.2, size: big ? 1.6 : 0.75, col: big ? 0xf2f7fc : 0xa9b6c6, k: 3, grow: big ? 4.5 : 3.8, a: big ? 0.7 : 0.62, drag: 0.25 }); }
-  ripple(x, z, r0, r1, life = 1.2, a = 0.5) { if (this.ripples.length < 88 && this.world.h(x, z) < -0.3) this.ripples.push({ x, z, r0, r1, t: 0, life, a }); }
+  ripple(x, z, r0, r1, life = 1.2, a = 0.5) { if (this.ripples.length < 88 && this.world.h(x, z) < -0.3) this.ripples.push({ x, z, r0: Math.max(r0, 0.3), r1: Math.min(r1, r0 * 1.7 + 0.8), t: 0, life: Math.min(life, 1.3), a }); }
   splash(x, z, s = 1) { this.drop(x, 0.05, z, Math.round(6 * s), 4 + s * 2.5, 1 + s * 0.8, 0.1 + s * 0.04); this.ripple(x, z, 0.3 * s, 1.6 + s * 1.4, 0.9 + s * 0.3, 0.6); this.part({ x, y: 0.2, z, vy: 1.2, max: 0.5, size: 0.8 * s, col: 0xffffff, grow: 2.6, a: 0.5 }); }
   callStrike(pos, owner, n = 6, r = 9, delay = 1.8, dmg = 75) { this.strikes.push({ x: pos.x, y: pos.y, z: pos.z, owner, n, r, t: delay, gap: 0, dmg }); }
   useSpecial(c, aimPoint) {
@@ -387,7 +413,7 @@ export class Game {
     for (const t of M.main) lay(t, GN.main); for (const t of M.sec) lay(t, GN.sec); lay(M.siege, GN.siege);
     if (inp.fire && v.cd <= 0) { const ready = M.main.filter(t => t.on); if (ready.length) { v.cd = GN.main.cd; for (const t of ready) fire(t, GN.main, 3, 0.014, 1.9); audio.explode(0); this.shake = Math.max(this.shake, 0.45); } }
     if (inp.ads && v.cd2 <= 0) { const ready = M.sec.filter(t => t.on); if (ready.length) { v.cd2 = GN.sec.cd; v.shots2 = ((v.shots2 | 0) + 1) % ready.length; fire(ready[v.shots2], GN.sec, 2, 0.02, 1); audio.shot('launcher', 0); this.shake = Math.max(this.shake, 0.1); } }
-    if (inp.take('special')) { if (v.cd3 > 0) this.ui.toast(`Siege gun reloading: ${Math.ceil(v.cd3)} s`); else if (!M.siege.on) this.ui.toast('Siege gun still traversing. Hold your aim.'); else { v.cd3 = GN.siege.cd; fire(M.siege, GN.siege, 1, 0.004, 0); audio.explode(0); audio.burst(0.9, 300, 0.9, 0.5); this.shake = 1.4; v.speed -= 1.2; this.ripple(v.pos.x, v.pos.z, 12, 60, 2.4, 0.7); } }
+    if (inp.take('special')) { if (v.cd3 > 0) this.ui.toast(`Siege gun reloading: ${Math.ceil(v.cd3)} s`); else if (!M.siege.on) this.ui.toast('Siege gun still traversing. Hold your aim.'); else { v.cd3 = GN.siege.cd; fire(M.siege, GN.siege, 1, 0.004, 0); audio.explode(0); audio.burst(0.9, 300, 0.9, 0.5); this.shake = 1.4; v.speed -= 1.2; } }
   }
 
   // ---------- vehicles ----------
@@ -433,13 +459,13 @@ export class Game {
     const ox = v.pos.x, oz = v.pos.z; v.pos.x += Math.sin(v.yaw) * v.speed * dt; v.pos.z += Math.cos(v.yaw) * v.speed * dt;
     if (!s.water) { const nh = w.h(v.pos.x, v.pos.z); if (nh > h + 0.001 && nh > 0) { const sl = w.slope(v.pos.x, v.pos.z); if (sl > 0.72) { v.pos.x = ox; v.pos.z = oz; v.speed *= 0.6; } else if (sl > 0.15) { const f = clamp(1.15 - sl * 1.25, 0.25, 1); v.pos.x = ox + (v.pos.x - ox) * f; v.pos.z = oz + (v.pos.z - oz) * f; if (f < 0.7) v.speed *= 0.985; } } }
     if (s.ship) { const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); let shoal = false; for (const o of [43, 22, 0, -22, -43]) if (w.h(v.pos.x + fx * o, v.pos.z + fz * o) > -2.2) shoal = true; if (shoal) { v.pos.x = ox; v.pos.z = oz; if (Math.abs(v.speed) > 1.5 && v.driver && v.driver.isPlayer && this.time - (v.warnT || -9) > 4) { v.warnT = this.time; this.ui.toast('WARN:Too shallow. The Leviathan needs deep water.'); } v.speed *= 0.5; }
-      if (Math.abs(v.speed) > 2 && Math.random() < dt * 6) { const b = (Math.random() - 0.5) * 16; this.ripple(v.pos.x - fx * 44 + fz * b, v.pos.z - fz * 44 - fx * b, 3, 12, 2.6, 0.5); this.ripple(v.pos.x + fx * 40, v.pos.z + fz * 40, 2, 9, 1.6, 0.45); } }
+}
     else if (w.collide(v.pos, s.r)) v.speed *= 0.9;
     v.pos.x = clamp(v.pos.x, X0 + 25, -X0 - 25); v.pos.z = clamp(v.pos.z, Z0 + 25, -Z0 - 25);
     if (s.water && w.h(v.pos.x, v.pos.z) > -0.5 && w.h(v.pos.x, v.pos.z) >= h) { v.pos.x = ox; v.pos.z = oz; v.speed = 0; }
     this.placeVehicle(v); v.cd -= dt; v.cd2 -= dt; v.cd3 -= dt; v.model.update(v, dt, steer, this.time);
     if (v.towing) { const t = v.towing, hx = v.pos.x - Math.sin(v.yaw) * (s.r + 0.5), hz = v.pos.z - Math.cos(v.yaw) * (s.r + 0.5), dx = hx - t.pos.x, dz = hz - t.pos.z, d = Math.hypot(dx, dz) || 1; t.yaw = Math.atan2(dx, dz); t.pos.x = hx - dx / d * 3.4; t.pos.z = hz - dz / d * 3.4; this.placeVehicle(t); t.model.update({ speed: v.speed }, dt, 0, this.time); }
-    if (Math.abs(v.speed) > 8) { for (const o of this.chars) if (o.alive && o !== v.driver && this.hostile(v.driver, o) && Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) < s.r + o.r + 0.3 && this.time - (o.ranOver || -9) > 0.8) { o.ranOver = this.time; this.damage(o, 45 + Math.abs(v.speed) * 2.5, v.driver, 'roadkill'); } if (Math.random() < 0.5) { if (s.water) this.ripple(v.pos.x - Math.sin(v.yaw) * s.r, v.pos.z - Math.cos(v.yaw) * s.r, s.r * 0.5, s.r * 2, 1.4, 0.5); else this.puff(v.pos.x - Math.sin(v.yaw) * 1.5, v.pos.y + 0.2, v.pos.z - Math.cos(v.yaw) * 1.5, 1, 0xffffff, 1.5, 0.7); } }
+    if (Math.abs(v.speed) > 8) { for (const o of this.chars) if (o.alive && o !== v.driver && this.hostile(v.driver, o) && Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) < s.r + o.r + 0.3 && this.time - (o.ranOver || -9) > 0.8) { o.ranOver = this.time; this.damage(o, 45 + Math.abs(v.speed) * 2.5, v.driver, 'roadkill'); } if (Math.random() < 0.5) { if (!s.water) this.puff(v.pos.x - Math.sin(v.yaw) * 1.5, v.pos.y + 0.2, v.pos.z - Math.cos(v.yaw) * 1.5, 1, 0xffffff, 1.5, 0.7); } }
   }
 
   // ---------- player ----------
@@ -534,9 +560,8 @@ export class Game {
       if (!orca) { const tw = angDiff(c.yaw, c.bodyYaw); if (Math.abs(tw) > max) c.bodyYaw = c.yaw - Math.sign(tw) * max; } }
     c.twist = angDiff(c.yaw, c.bodyYaw);
     const hs = Math.hypot(c.vel.x, c.vel.z), wetA = c.swim && c.alive && !c.vehicle; c.diveP = lerp(c.diveP, wetA ? clamp(-Math.atan2(c.vy, Math.max(hs, 2.5)), -0.95, 0.95) : 0, Math.min(1, dt * 6)); m.root.rotation.x = c.diveP;
-    if (wetA && !c.under && dt > 0 && hs > 1.5 && this.player && Math.abs(c.pos.x - this.player.pos.x) + Math.abs(c.pos.z - this.player.pos.z) < 110) { // wake: rings left behind on the surface, foam when sprinting
-      c.wakeT = (c.wakeT || 0) - dt * hs; if (c.wakeT <= 0) { c.wakeT = 2.4; const bx = Math.sin(c.bodyYaw), bz = Math.cos(c.bodyYaw), back = (c.len || 0.3) * 1.2; this.ripple(c.pos.x - bx * back, c.pos.z - bz * back, 0.4 * c.sc, (1.6 + hs * 0.12) * c.sc, 1.5, 0.42);
-        if (c.sprinting || c.dash > 0) this.part({ x: c.pos.x - bx * back, y: 0.08, z: c.pos.z - bz * back, vx: (Math.random() - 0.5) * 1.2, vy: 0.5, vz: (Math.random() - 0.5) * 1.2, max: 0.7, size: 0.55 * c.sc, col: 0xffffff, grow: 2.2, a: 0.6 }); } }
+    if (wetA && !c.under && dt > 0 && (c.sprinting || c.dash > 0) && hs > 4 && this.player && Math.abs(c.pos.x - this.player.pos.x) + Math.abs(c.pos.z - this.player.pos.z) < 110 && Math.random() < dt * 9) { // spray thrown up by a sprint
+      const bx = Math.sin(c.bodyYaw), bz = Math.cos(c.bodyYaw), back = (c.len || 0.3) * 1.2; this.drop(c.pos.x - bx * back, 0.05, c.pos.z - bz * back, 1, 2.2, 1.2 * c.sc, 0.09); }
     if (wetA && c.under && dt > 0 && this.player && Math.abs(c.pos.x - this.player.pos.x) + Math.abs(c.pos.z - this.player.pos.z) < 90) { // breath from the mouth, a trail from whatever is doing the kicking
       const fx = Math.sin(c.bodyYaw), fz = Math.cos(c.bodyYaw), orca = m.kind === 'orca', seal = m.kind === 'seal';
       c.breathT -= dt; if (c.breathT <= 0) { c.breathT = 2 + Math.random() * 2.5; const hd = orca ? c.len * 1.6 : seal ? 1.0 * c.sc : 0.5; this.bubble(c.pos.x + fx * hd, c.pos.y + c.h * (orca ? 0.75 : seal ? 0.6 : 0.5), c.pos.z + fz * hd, orca ? 5 : 3, orca ? 0.15 : 0.08, 0.2); }
@@ -655,6 +680,7 @@ export class Game {
     for (let i = this.ripples.length - 1; i >= 0; i--) { const r = this.ripples[i]; r.t += dt; if (r.t > r.life) { this.ripples.splice(i, 1); continue; } const k = r.t / r.life, e = 1 - (1 - k) * (1 - k), a = r.a * (1 - k) * 0.55;
       _d.position.set(r.x, 0.03, r.z); _d.scale.setScalar(r.r0 + (r.r1 - r.r0) * e); _d.updateMatrix(); this.ripMesh.setMatrixAt(m, _d.matrix); this.ripMesh.setColorAt(m, _col.setRGB(a, a, a)); m++; }
     this.ripMesh.count = m; this.ripMesh.instanceMatrix.needsUpdate = true; this.ripMesh.instanceColor.needsUpdate = true;
+    this.updateWakes(dt);
     // chimney smoke and fumarole steam near the camera
     const cp = this.camera.position; this.smokeT = (this.smokeT || 0) - dt; if (this.smokeT <= 0) { this.smokeT = 0.3; for (const sm of this.world.smokes) { const dx = sm.x - cp.x, dz = sm.z - cp.z; if (dx * dx + dz * dz < 230 * 230 && Math.random() < (sm.big ? 0.9 : 0.75)) this.smoke(sm.x, sm.y, sm.z, sm.big); } }
   }

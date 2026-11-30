@@ -321,7 +321,7 @@ export class OpenWorldMode {
   endBattle() { const b = this.battle; if (b && b.mesh) this.game.scene.remove(b.mesh); this.battle = null; }
   botGoal(c) { const o = c.ai.obj, w = this.game.world; if (!o) return null; for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283, d = Math.random() * o.r, x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d; if (!c.waterOnly || w.h(x, z) < -1.3) return { x, y: 0, z }; } return { x: o.x, y: 0, z: o.z }; }
   garrison(l) {
-    const g = this.game, n = 2 + l.size * 2; for (let i = 0; i < 1 + l.size; i++) { const q = g.world.landPointNear(l.x, l.z, l.R * 0.35, l.R * 1.15, Math.random, !!l.arch); g.spawnShard(q.x, q.z, l); }
+    const g = this.game, n = 2 + l.size * 2;
     for (let i = 0; i < n; i++) { const p = g.world.landPointNear(l.x, l.z, 6, l.R * 0.9); const c = g.spawn({ faction: l.f, team: l.f, x: p.x, z: p.z, home: { x: l.x, z: l.z, r: l.R * 0.9 }, tag: l.id }); c.loc = l; }
   }
   squad(faction, x, z, n, home, team) { const out = []; if (faction === 'orcas' && !this.game.world.waterPointNear(x, z, 140)) faction = this.faction === 'seals' ? 'penguins' : 'seals'; for (let i = 0; i < n; i++) { const p = this.game.world.landPointNear(x, z, 0, 8, Math.random, true); const c = this.game.spawn({ faction, team: team || faction, x: p.x, z: p.z, home: home || { x, z, r: 25 } }); out.push(c); } return out; }
@@ -374,8 +374,11 @@ export class OpenWorldMode {
       if (f.t > f.sure) { f.snipe -= dt; if (f.snipe <= 0) { f.snipe = 0.6; const k = f.hunters.find(c => c.alive) || null; if (k) { g.eye(k, _v1); g.shoot(_v1, _v2.copy(p.pos).sub(_v1).normalize(), 400, 0, 0, k, 0.05, 0, 0xffffff, 0.15); audio.shot('sniper', 40); } g.damage(p, 34 / (k ? k.dmgMul : 1), k, 'snipe'); } } }
     if (this.fishing) { const fi = this.fishing; fi.t -= dt; if (!p.alive || p.vehicle || Math.hypot(p.pos.x - fi.x, p.pos.z - fi.z) > 2.5) { this.fishing = null; g.ui.toast('You reeled in early. Nothing on the line.'); } else if (fi.t <= 0) { this.fishing = null; this.profile.fish = (this.profile.fish || 0) + 1; this.save(); g.ui.toast(`Caught ${pick(['an Antarctic toothfish', 'a silverfish', 'a fat icefish', 'a rockcod'])}! (${this.profile.fish} carried)`); audio.coin(); g.puff(fi.x, p.pos.y + 0.3, fi.z, 5, 0xffffff, 1.5, 0.3); } }
     this.tick -= dt; if (this.tick > 0) return; this.tick = 0.5;
+    // ice caches lie out in the wilderness, well away from any town; they appear as the player comes near and grow back some minutes after being taken
+    if (!this.sites) { const rr = mulberry32(90210), W = 4380, H = 3210; this.sites = []; for (let i = 0; i < 9000 && this.sites.length < 130; i++) { const x = (rr() - 0.5) * W, z = (rr() - 0.5) * H, hh = w.h(x, z); if (hh > -0.3 ? hh < 1 || w.slope(x, z) > 0.5 : rr() > 0.008) continue; if (w.locs.some(l => Math.hypot(l.x - x, l.z - z) < l.R * 1.7 + 70) || this.sites.some(q => Math.hypot(q.x - x, q.z - z) < 170)) continue; this.sites.push({ x, z, sh: null, t: 0 }); } }
+    for (const q of this.sites) { const d = dist2(q, p.pos); if (q.sh && !g.shards.includes(q.sh)) { q.sh = null; q.t = this.t + 420; } if (!q.sh && d < 330 && this.t >= q.t) q.sh = g.spawnShard(q.x, q.z, q); else if (q.sh && d > 470) { g.removeShards(q); q.sh = null; } }
     // settlement garrisons stream in/out around the player
-    for (const l of w.locs) { const d = dist2(l, p.pos); if (d < 270 && !this.spawned.has(l.id)) { this.spawned.add(l.id); this.garrison(l); } else if (d > 430 && this.spawned.has(l.id)) { this.spawned.delete(l.id); for (const c of g.chars.filter(c => c.loc === l)) g.remove(c); g.removeShards(l); } }
+    for (const l of w.locs) { const d = dist2(l, p.pos); if (d < 270 && !this.spawned.has(l.id)) { this.spawned.add(l.id); this.garrison(l); } else if (d > 430 && this.spawned.has(l.id)) { this.spawned.delete(l.id); for (const c of g.chars.filter(c => c.loc === l)) g.remove(c); } }
     for (const c of g.chars.slice()) { if (c.isPlayer || c.loc) continue; if (c.gone != null) { c.gone -= 0.5; if (c.gone <= 0) g.remove(c); } else if (c.team !== 'hunters' && dist2(c.pos, p.pos) > 380) g.remove(c); }
     // roaming patrols to jump (or be jumped by)
     this.patrolT -= 0.5;

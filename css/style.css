@@ -101,7 +101,7 @@ body.touch .tb { display: block; } body.touch #touchzone { display: block; } bod
 body.touch #status { left: 50%; transform: translateX(-50%); bottom: 8px; width: 34vw; } body.touch #prompt { display: none; }
 #touchbtns { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: 240px; height: 210px; }
 #btnFire { width: 84px; height: 84px; right: 22px; bottom: 30px; font-size: 30px; background: rgba(255, 138, 31, .7); }
-#btnJump { right: 122px; bottom: 6px; } #btnAds { right: 0; bottom: 130px; } #btnSwap { right: 66px; bottom: 138px; } #btnSpecial { right: 128px; bottom: 96px; } #btnReload { right: 172px; bottom: 30px; }
+#btnJump { right: 122px; bottom: 6px; } #btnAds { right: 0; bottom: 130px; } #btnSwap { right: 66px; bottom: 138px; } #btnSpecial { right: 128px; bottom: 96px; } #btnAct { right: 186px; bottom: 92px; } #btnReload { right: 172px; bottom: 30px; }
 #btnUse { width: 84px; height: 40px; border-radius: 14px; right: 150px; bottom: 164px; font-size: 14px; background: #fff; color: var(--navy); }
 .tb.sm { width: 42px; height: 42px; font-size: 16px; top: max(12px, env(safe-area-inset-top)); } #btnPause { right: max(12px, env(safe-area-inset-right)); } #btnMap { right: max(62px, calc(env(safe-area-inset-right) + 62px)); }
 body.touch #feed { right: 12px; }
@@ -109,3 +109,8 @@ body.touch #feed { right: 12px; }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: block; } }
 @media (max-width: 820px) { .modes { grid-template-columns: 1fr; max-width: 420px; } .mode { padding: 12px 14px; } .mode .ico { display: none; } .mode small { font-size: 12px; } .slots { grid-template-columns: 1fr; } .slot { min-height: 0; } .screen { background: rgba(223, 241, 255, .86); } .card { padding: 16px; border-radius: 20px; } .mm ul { columns: 1; } }
 @media (max-height: 520px) { .modes { grid-template-columns: repeat(3, 1fr); max-width: none; gap: 10px; } .mode { padding: 10px 12px; } .mode b { font-size: 18px; } .menu-head .logo b { font-size: 40px; } #mini { width: 110px; height: 110px; } #coinsHud { left: 136px; } #touchbtns { transform: scale(.88); transform-origin: bottom right; } }
+
+/* sniper scope */
+#scope { display: none; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent min(36vh, 36vw), rgba(6, 12, 24, .55) calc(min(36vh, 36vw) + 2px), rgba(6, 12, 24, .97) calc(min(36vh, 36vw) + 9px)); }
+#scope i { position: absolute; background: rgba(10, 16, 30, .85); } #scope i:nth-child(1) { left: 50%; top: calc(50% - min(36vh, 36vw)); width: 1.5px; height: calc(min(36vh, 36vw) * 2); margin-left: -.75px; } #scope i:nth-child(2) { top: 50%; left: calc(50% - min(36vh, 36vw)); height: 1.5px; width: calc(min(36vh, 36vw) * 2); margin-top: -.75px; }
+body.scoped #scope { display: block; } body.scoped #crosshair i { display: none; }

@@ -180,8 +180,8 @@ export function makeChar(faction, cls) {
 
 function drive(m, c, dt) {
   const s = m.st, sp = c.vehicle ? 0 : Math.hypot(c.vel.x, c.vel.z);
-  s.move = damp(s.move, Math.min(1.25, sp / 5), 9, dt); s.prone = damp(s.prone, c.sliding && c.alive ? 1 : 0, 7, dt); s.swim = damp(s.swim, c.swim ? 1 : 0, 5, dt); s.dead = damp(s.dead, c.alive ? 0 : 1, 6, dt);
-  s.aim = damp(s.aim, clamp(c.pitch, -0.9, 0.9), 16, dt); s.phase += dt * (2.4 + sp * (m.kind === 'biped' ? 1.15 : 0.7)) * (c.back ? -1 : 1); s.flinch = c.flash; s.tw = damp(s.tw || 0, c.twist || 0, 18, dt);
+  s.vig = damp(s.vig || 0, c.sprinting && c.swim ? 1 : 0, 6, dt); s.move = damp(s.move, Math.min(1.25, sp / 5) * (1 + s.vig * 0.5), 9, dt); s.prone = damp(s.prone, c.sliding && c.alive ? 1 : 0, 7, dt); s.swim = damp(s.swim, c.swim ? 1 : 0, 5, dt); s.dead = damp(s.dead, c.alive ? 0 : 1, 6, dt);
+  s.aim = damp(s.aim, clamp(c.pitch, -0.9, 0.9), 16, dt); s.phase += dt * (2.4 + sp * (m.kind === 'biped' ? 1.15 : 0.7)) * (1 + (s.vig || 0) * 0.35) * (c.back ? -1 : 1); s.flinch = c.flash; s.tw = damp(s.tw || 0, c.twist || 0, 18, dt);
   const by = c.bodyYaw == null ? c.yaw : c.bodyYaw; if (s.yaw == null) s.yaw = by; let dy = (by - s.yaw) % 6.2832; if (dy > Math.PI) dy -= 6.2832; if (dy < -Math.PI) dy += 6.2832; s.yaw = by; if (dt > 1e-4) s.lean = damp(s.lean, clamp(dy / dt * 0.14, -1, 1), 5, dt);
   s.blinkT -= dt; if (s.blinkT < 0) { s.blinkT = 2 + Math.random() * 4; s.blink = 0.13; } s.blink -= dt; m.B.eyes.scale.y = s.blink > 0 || !c.alive ? 0.12 : 1;
   s.rl = damp(s.rl || 0, c.reload > 0 && c.alive ? 1 : 0, 9, dt);

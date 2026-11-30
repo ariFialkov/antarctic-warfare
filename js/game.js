@@ -45,7 +45,7 @@ export class Game {
     this.chars = []; this.vehicles = []; this.projs = []; this.ghosts = []; this.puffs = []; this.strikes = []; this.player = null; this.zoneMesh.visible = false; this.beacon.visible = false; this.ring.visible = false;
   }
   start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; for (const l of this.world.locs) for (const pv of l.vehicles) { let x = pv.x, z = pv.z; if (VEH[pv.type].water && this.world.h(x, z) > -1.4) { const wp = this.world.waterPointNear(x, z, 120); if (!wp) continue; x = wp.x; z = wp.z; } this.spawnVehicle(pv.type, x, z, pv.yaw, pv.ac).f = pv.f; } mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
-  stop() { if (this.mode && this.mode.dispose) this.mode.dispose(); this.clear(); this.mode = null; this.input.setEnabled(false); this.ui.showHud(false); }
+  stop() { document.body.classList.remove('scoped'); this.scoped = false; if (this.mode && this.mode.dispose) this.mode.dispose(); this.clear(); this.mode = null; this.input.setEnabled(false); this.ui.showHud(false); }
   hostile(a, b) { if (a === b) return false; return this.mode && this.mode.hostile ? this.mode.hostile(a, b) : a.team !== b.team; }
 
   // ---------- characters ----------
@@ -70,22 +70,50 @@ export class Game {
   switchWeapon(c, i) { if (i === c.cur || !c.weapons[i]) return; c.cur = i; c.reload = 0; c.cd = Math.max(c.cd, 0.3); c.model.setWeapon(c.weapons[i].id); if (c.ai) this.botLoadout(c); }
   startReload(c) { const s = c.weapons[c.cur]; if (c.reload > 0 || s.def.type === 'melee' || s.ammo >= s.def.mag) return; c.reload = s.def.reload; }
 
-  move(c, dt, mx, mz, sprint, jump) {
+  // The move ability: penguins drop onto their belly (hold), seals surge through the water, orcas whack with the tail.
+  ability(c) {
+    if (!c.alive || c.vehicle || c.actCd > 0) return false; const kind = c.model.kind;
+    if (kind === 'seal') {
+      if (!c.swim) { if (c.isPlayer) this.ui.toast('Seals can only dash in the water.'); c.actCd = 0.6; return false; }
+      let dx = c.vel.x, dz = c.vel.z; const l = Math.hypot(dx, dz); if (l < 1.5) { dx = Math.sin(c.yaw); dz = Math.cos(c.yaw); } else { dx /= l; dz /= l; }
+      c.dash = 0.38; c.dashX = dx; c.dashZ = dz; c.actCd = 3; this.puff(c.pos.x, c.pos.y + 0.4, c.pos.z, 12, 0xffffff, 2.5, 0.45); if (c.isPlayer) audio.ui(); return true;
+    }
+    if (kind === 'orca') {
+      c.swing = 0.28; c.actCd = 2.6; const R = c.len * 3 + 3.2, by = c.bodyYaw == null ? c.yaw : c.bodyYaw, tx = c.pos.x - Math.sin(by) * c.len * 1.6, tz = c.pos.z - Math.cos(by) * c.len * 1.6;
+      for (let i = 0; i < 14; i++) { const a = Math.random() * 6.283, d = Math.random() * R * 0.8; this.puff(tx + Math.sin(a) * d, 0.3, tz + Math.cos(a) * d, 1, 0xffffff, 3.5, 0.6); }
+      audio.shot('melee', this.player ? c.pos.distanceTo(this.player.pos) : 999); if (c.isPlayer) this.shake = Math.max(this.shake, 0.35);
+      for (const o of this.chars) { if (!o.alive || !this.hostile(c, o)) continue; const dx = o.pos.x - tx, dz = o.pos.z - tz, d = Math.hypot(dx, dz) || 1; if (d > R + o.r || Math.abs(o.pos.y - c.pos.y) > 4) continue;
+        this.damage(o, 55, c, 'whack'); const kx = (o.pos.x - c.pos.x), kz = (o.pos.z - c.pos.z), kl = Math.hypot(kx, kz) || 1; o.knock = 0.5; o.vel.x = kx / kl * 15; o.vel.z = kz / kl * 15; if (!o.swim) { o.vel.y = 5.5; o.onGround = false; } }
+      for (const v of this.vehicles) if (!v.dead && Math.hypot(v.pos.x - tx, v.pos.z - tz) < R + VEH[v.type].r) this.hitVehicle(v, 60, c);
+      return true;
+    }
+    return false;
+  }
+  move(c, dt, mx, mz, sprint, jump, act) {
     const w = this.world; let h = w.h(c.pos.x, c.pos.z);
     if (c.waterOnly) { if (h < -0.7) { c.wetX = c.pos.x; c.wetZ = c.pos.z; } else if (h > -0.3 && c.wetX != null) { c.pos.x = c.wetX; c.pos.z = c.wetZ; h = w.h(c.pos.x, c.pos.z); c.vel.set(0, 0, 0); } } // shoved ashore: slip back
     c.swim = h < -0.6 && c.pos.y < 0.2;
-    let sp = c.swim ? c.swimSp * (sprint ? 1.4 : 1) : c.landSp * (sprint ? (c.faction === 'penguins' ? 1.75 : 1.5) : 1);
+    let sp = c.swim ? c.swimSp * (sprint ? 1.45 : 1) : c.landSp * (sprint ? 1.5 : 1);
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    c.sliding = sprint && !c.swim && l > 0.3 && c.faction === 'penguins';
-    if (c.dash > 0) { c.dash -= dt; sp = 24; mx = Math.sin(c.yaw); mz = Math.cos(c.yaw); }
-    const k = Math.min(1, dt * (c.swim ? 4 : c.sliding ? 3.5 : 10));
-    c.vel.x += (mx * sp - c.vel.x) * k; c.vel.z += (mz * sp - c.vel.z) * k;
+    c.sprinting = sprint && l > 0.3; if (c.actCd > 0) c.actCd -= dt;
+    if (c.sprinting && c.swim && Math.random() < dt * 9) this.puff(c.pos.x - c.vel.x * 0.12, 0.15, c.pos.z - c.vel.z * 0.12, 1, 0xffffff, 1.2, 0.4);
+    // belly slide: gravity does the work. It starts on a downhill grade or from a running dive, and ends when the penguin runs out of speed.
+    const v0 = Math.hypot(c.vel.x, c.vel.z); let grade = 0;
+    if (c.model.kind === 'biped' && c.faction === 'penguins' && act && !c.swim && c.onGround) { w.normal(c.pos.x, c.pos.z, _n); const gl = Math.hypot(_n.x, _n.z); grade = gl; const down = v0 > 0.5 ? (c.vel.x * _n.x + c.vel.z * _n.z) / v0 : gl;
+      if (c.sliding) c.sliding = v0 > 1.6 || gl > 0.07; else c.sliding = gl > 0.09 && down > -0.02 || c.isPlayer && v0 > c.landSp * 1.25; } else c.sliding = false;
+    if (c.dash > 0) { c.dash -= dt; sp = 24; if (c.dashX != null) { mx = c.dashX; mz = c.dashZ; if (c.dash <= 0) c.dashX = null; } else { mx = Math.sin(c.yaw); mz = Math.cos(c.yaw); } }
+    if (c.knock > 0) { c.knock -= dt; c.vel.x *= 1 - Math.min(1, dt * 2.5); c.vel.z *= 1 - Math.min(1, dt * 2.5); }
+    else if (c.sliding) {
+      c.vel.x += _n.x * 16 * dt; c.vel.z += _n.z * 16 * dt;
+      let vv = Math.hypot(c.vel.x, c.vel.z); const drag = (1 + 0.011 * vv * vv) * dt; if (vv > 0.01) { const f = Math.max(0, vv - drag) / vv; c.vel.x *= f; c.vel.z *= f; vv *= f; }
+      if (l > 0.1 && vv > 0.5) { const ax = mx - c.vel.x / vv * (mx * c.vel.x + mz * c.vel.z) / vv, az = mz - c.vel.z / vv * (mx * c.vel.x + mz * c.vel.z) / vv; c.vel.x += ax * 7 * dt; c.vel.z += az * 7 * dt; const v2 = Math.hypot(c.vel.x, c.vel.z); if (v2 > vv) { c.vel.x *= vv / v2; c.vel.z *= vv / v2; } }
+      if (vv > 30) { c.vel.x *= 30 / vv; c.vel.z *= 30 / vv; }
+    } else { const k = Math.min(1, dt * (c.swim ? 4 : 10)); c.vel.x += (mx * sp - c.vel.x) * k; c.vel.z += (mz * sp - c.vel.z) * k; }
     const ox = c.pos.x, oz = c.pos.z; let sx = c.vel.x * dt, sz = c.vel.z * dt;
     if (!c.swim && c.onGround && (sx || sz)) { // grades: slow the uphill part of the step, refuse it past CLIMB
       w.normal(ox + sx, oz + sz, _n); const gl = Math.hypot(_n.x, _n.z), slope = gl / Math.max(_n.y, 0.01);
       if (slope > 0.1) { const ux = -_n.x / gl, uz = -_n.z / gl, up = sx * ux + sz * uz;
-        if (up > 0) { const f = slope > CLIMB ? 0 : clamp(1.12 - slope, 0.28, 1); sx -= ux * up * (1 - f); sz -= uz * up * (1 - f); if (f < 0.6) { c.vel.x *= 0.9; c.vel.z *= 0.9; } }
-        else if (c.sliding) { const bo = Math.min(0.3, slope * 0.45); sx *= 1 + bo; sz *= 1 + bo; } }
+        if (up > 0 && (!c.sliding || slope > CLIMB)) { const f = slope > CLIMB ? 0 : clamp(1.12 - slope, 0.28, 1); sx -= ux * up * (1 - f); sz -= uz * up * (1 - f); if (f < 0.6) { c.vel.x *= 0.9; c.vel.z *= 0.9; } } }
     }
     c.pos.x = ox + sx; c.pos.z = oz + sz;
     if (c.waterOnly) { const ok = (x, z) => { const nh = w.h(x, z); return nh < -0.55 || nh < h - 0.01; }; if (!ok(c.pos.x, c.pos.z)) { if (ok(c.pos.x, oz)) c.pos.z = oz; else if (ok(ox, c.pos.z)) c.pos.x = ox; else { c.pos.x = ox; c.pos.z = oz; } c.vel.x *= 0.6; c.vel.z *= 0.6; } }
@@ -240,7 +268,10 @@ export class Game {
     }
     if (ai.detour) { ai.detour.t -= dt; mx = Math.sin(ai.detour.a); mz = Math.cos(ai.detour.a); if (ai.detour.t <= 0) ai.detour = null; }
     ai.wantMove = Math.hypot(mx, mz) > 0.3;
-    this.move(c, dt, mx, mz, sprint, jump);
+    const kind = c.model.kind;
+    if (kind === 'orca' && c.actCd <= 0 && t && t.alive && Math.hypot(t.pos.x - c.pos.x, t.pos.z - c.pos.z) < c.len * 3 + 3 + t.r) this.ability(c);
+    else if (kind === 'seal' && c.swim && sprint && c.actCd <= 0 && Math.random() < dt * 0.5) this.ability(c);
+    this.move(c, dt, mx, mz, sprint, jump, sprint);
   }
 
   // ---------- vehicles ----------
@@ -324,7 +355,8 @@ export class Game {
         if (inp.take('use')) { const ht = this.hitchTarget(v); if (ht) { v.towing = ht; ht.towedBy = v; this.ui.toast('Trailer hitched. Tow the Manta to the water to launch it.'); } else this.exitVehicle(p); }
       } else {
         const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
-        this.move(p, dt, fx * inp.mz - fz * inp.mx, fz * inp.mz + fx * inp.mx, inp.sprint && !ads && inp.mz > 0, inp.take('jump'));
+        this.move(p, dt, fx * inp.mz - fz * inp.mx, fz * inp.mz + fx * inp.mx, inp.sprint && !ads && inp.mz > 0, inp.take('jump'), inp.act);
+        if (inp.take('act')) this.ability(p);
         const firing = inp.fire || ads || this.time - p.lastShot < 0.5, moving = Math.hypot(p.vel.x, p.vel.z) > 1;
         if (firing || !moving) p.yaw += angDiff(this.camYaw, p.yaw) * Math.min(1, dt * (firing ? 25 : 6)); else p.yaw += angDiff(Math.atan2(p.vel.x, p.vel.z), p.yaw) * Math.min(1, dt * 10);
         p.pitch = this.camPitch;
@@ -334,10 +366,11 @@ export class Game {
         if (inp.take('special')) this.useSpecial(p, this.aim);
         if (inp.take('use')) { const nv = this.nearVehicle(p); if (nv) this.enterVehicle(p, nv); else this.mode.onUse && this.mode.onUse(); }
       }
-      inp.take('jump');
+      inp.take('jump'); inp.take('act');
     } else { this.camYaw += dt * 0.3; inp.edges = {}; }
     // camera
     const big = Math.max(1, p.h / 1.7), vs = v ? VEH[v.type] : null, dist = (v ? vs.cam : ads ? (wd.type === 'sniper' ? 1.4 : 2.6) : 5.4) * (v ? 1 : 0.5 + 0.5 * big), fov = ads ? (wd.type === 'sniper' ? 24 : 48) : p.sliding ? 76 : 68;
+    const scoped = ads && wd.type === 'sniper'; if (scoped !== this.scoped) { this.scoped = scoped; document.body.classList.toggle('scoped', scoped); }
     if (Math.abs(this.camera.fov - fov) > 0.1) { this.camera.fov = lerp(this.camera.fov, fov, Math.min(1, dt * 10)); this.camera.updateProjectionMatrix(); }
     const pp = v ? v.pos : p.pos, pivot = this.vPivot.set(pp.x, pp.y + (v ? vs.camH || 2.2 : p.h * 0.95), pp.z), rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw), sh = (v ? 0 : ads ? 0.55 : 0.85) * Math.sqrt(big);
     let D = dist; for (let s = 0.25; s <= 1.001; s += 0.125) { const t = dist * s; if (w.pointBlocked(pivot.x - dir.x * t + rx * sh, pivot.y - dir.y * t + 0.2, pivot.z - dir.z * t + rz * sh)) { D = Math.max(0.6, t - dist * 0.125 - 0.2); break; } }

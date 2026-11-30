@@ -92,12 +92,13 @@ export class Game {
       dmgMul: 1, accMul: 1, resist: 1, floorHp: 0, onGround: true, swim: false, sliding: false, lastHit: -99, lastShot: -99, recoil: 0, swing: 0, flash: 0, inv: 0, dash: 0, vehicle: null, kills: 0, tag: o.tag || null,
       landSp: 6.4 * F.land * def.speed, swimSp: 5 * F.swim * def.speed };
     c.hp = c.maxHp; c.pos.y = this.world.ground(o.x, o.z);
-    if (!c.isPlayer) c.ai = { think: Math.random() * 0.3, target: null, forced: null, los: false, react: 0, goal: null, idle: Math.random() * 2, home: o.home || { x: o.x, z: o.z, r: 30 }, strafe: 0, strafeT: 0, burst: 3, pause: 0, errY: 0, errP: 0, sight: 70, stuckT: 0, lastX: o.x, lastZ: o.z, passive: !!o.passive, pref: 30 };
+    if (!c.isPlayer) c.ai = this.newAI(o);
     model.setWeapon(c.weapons[0].id); if (c.ai) this.botLoadout(c);
     model.root.rotation.order = 'YXZ'; c.vy = 0; c.under = false; c.diveP = 0; c.breathT = 1 + Math.random() * 3;
     this.scene.add(model.root); this.chars.push(c); this.animate(c, 0);
     return c;
   }
+  newAI(o) { return { think: Math.random() * 0.3, target: null, forced: null, los: false, react: 0, goal: null, idle: Math.random() * 2, home: o.home || { x: o.x, z: o.z, r: 30 }, strafe: 0, strafeT: 0, burst: 3, pause: 0, errY: 0, errP: 0, sight: 70, stuckT: 0, lastX: o.x, lastZ: o.z, passive: !!o.passive, pref: 30 }; }
   botLoadout(c) { const w = c.weapons[c.cur].def; c.ai.pref = PREF[w.type] * (0.8 + Math.random() * 0.4); c.ai.sight = w.type === 'sniper' ? 130 : 75; }
   remove(c) { const i = this.chars.indexOf(c); if (i >= 0) this.chars.splice(i, 1); this.scene.remove(c.model.root); }
   eye(c, out) { return out.set(c.pos.x, c.pos.y + c.h * 0.78, c.pos.z); }
@@ -198,7 +199,7 @@ export class Game {
   damage(victim, amt, attacker, how) {
     if (!victim.alive || victim.inv > 0) return;
     if (attacker) amt *= attacker.dmgMul; amt *= victim.resist; if (victim.swim && !victim.waterOnly && how !== 'snipe') amt *= 0.7;
-    if (attacker && attacker.buff && attacker.buff.surge > this.time) amt *= 1.6; if (victim.buff && victim.buff.plate > this.time && how !== 'snipe') amt *= 0.5; if (victim.vehicle && !victim.remote) amt *= VEH[victim.vehicle.type].resist;
+    if (attacker && attacker.buff && attacker.buff.surge > this.time) amt *= 1.6; if (victim.buff && victim.buff.plate > this.time && how !== 'snipe') amt *= 0.5; if (victim.vehicle && !victim.remote && how !== 'snipe') amt *= VEH[victim.vehicle.type].resist;
     if (this.mode.filterDamage) amt = this.mode.filterDamage(victim, amt, attacker, how);
     if (amt <= 0) return;
     victim.hp -= amt; victim.lastHit = this.time; victim.flash = 1; victim.lastAttacker = attacker;
@@ -365,6 +366,18 @@ export class Game {
     this.move(c, dt, mx, mz, sprint, jump, sprint, vert);
   }
 
+  // ---------- taking over a team-mate (Skirmish) ----------
+  // the ally nearest the middle of the view, or failing that the nearest one
+  switchTarget() { const p = this.player; if (!p || !this.mode || !this.mode.canSwitch) return null; let best = null, bs = 1e9; for (const c of this.chars) { if (c === p || !c.alive || !c.ai || c.team !== p.team || c.vehicle) continue; const dx = c.pos.x - p.pos.x, dz = c.pos.z - p.pos.z, d = Math.hypot(dx, dz); if (d > 220) continue; const off = Math.abs(angDiff(Math.atan2(dx, dz), this.camYaw)), sc = (off < 0.5 ? off * 40 : 60 + off * 10) + d * 0.35; if (sc < bs) { bs = sc; best = c; } } return best; }
+  possess(c) {
+    const o = this.player; if (!c || c === o || !c.alive || !c.ai) return false;
+    const tpl = c.ai; o.isPlayer = false; o.ai = Object.assign(this.newAI({ x: o.pos.x, z: o.pos.z, home: tpl.home }), { rush: tpl.rush, push: tpl.push, sight: tpl.sight }); this.botLoadout(o); o.ai.sight = tpl.sight;
+    c.ai = null; c.isPlayer = true; c.dmgMul = c.accMul = c.resist = 1; c.floorHp = 0; c.inv = Math.max(c.inv, 1.2);
+    const nm = o.name; o.name = c.name; c.name = nm; c.kills += o.kills; o.kills = 0; if (o.buff) { c.buff = o.buff; o.buff = null; }
+    this.player = c; this.camYaw = c.yaw; this.camPitch = 0; this.camDist = 0; if (this.mode.onSwitch) this.mode.onSwitch(o, c);
+    this.puff(c.pos.x, c.pos.y + c.h * 0.6, c.pos.z, 10, 0x58b6ff, 2, 0.4); audio.ui(); this.ui.pop({ icon: 'swap', title: 'Taking over', sub: c.cls.name, tone: 'var(--sky)' }); return true;
+  }
+
   // ---------- frozen caches ----------
   spawnShard(x, z, tag, type) {
     if (!type) { const open = this.mode && this.mode.kind === 'open', ks = Object.keys(ITEMS).filter(k => open || !ITEMS[k].open); let tot = 0; for (const k of ks) tot += ITEMS[k].w; let u = Math.random() * tot; type = ks[0]; for (const k of ks) { if (u < ITEMS[k].w) { type = k; break; } u -= ITEMS[k].w; } }
@@ -473,6 +486,7 @@ export class Game {
     const p = this.player, inp = this.input, w = this.world; inp.update();
     this.camYaw -= inp.lookX; this.camPitch = clamp(this.camPitch - inp.lookY * (this.settings.invertY ? -1 : 1), -1.15, 1.2); inp.lookX = inp.lookY = 0;
     if (inp.take('pause')) this.ui.pause(); if (inp.take('map')) this.ui.toggleMap();
+    if (inp.take('switch') && this.mode.canSwitch) { const t = this.switchTarget(); if (t) { this.possess(t); return; } else this.ui.toast('No team-mate close enough to take over.'); }
     const slot = p.weapons[p.cur], wd = slot.def, v = p.vehicle;
     const ads = inp.ads && p.alive && !v, cp = Math.cos(this.camPitch), dir = this.vDir.set(Math.sin(this.camYaw) * cp, Math.sin(this.camPitch), Math.cos(this.camYaw) * cp);
     if (p.alive) {

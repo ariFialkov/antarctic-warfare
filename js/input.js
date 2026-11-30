@@ -44,7 +44,7 @@ export class Input {
     const fb = document.getElementById('btnFire');
     fb.addEventListener('touchstart', e => { if (!this.enabled) return; const t = e.changedTouches[0]; this.fire = true; if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; this.fireTouch = t.identifier; } e.preventDefault(); }, { passive: false });
     fb.addEventListener('touchmove', move, { passive: false }); fb.addEventListener('touchend', e => { this.fire = false; end(e); }); fb.addEventListener('touchcancel', e => { this.fire = false; end(e); });
-    for (const [id, name] of [['btnJump', 'jump'], ['btnSwap', 'swap'], ['btnSpecial', 'special'], ['btnUse', 'use'], ['btnReload', 'reload'], ['btnMap', 'map'], ['btnPause', 'pause']]) {
+    for (const [id, name] of [['btnJump', 'jump'], ['btnSwap', 'swap'], ['btnSpecial', 'special'], ['btnUse', 'use'], ['btnReload', 'reload'], ['btnMap', 'map'], ['btnPause', 'pause'], ['btnSwitch', 'switch']]) {
       const el = document.getElementById(id); el.addEventListener('touchstart', e => { this.press(name); e.preventDefault(); e.stopPropagation(); }, { passive: false }); el.addEventListener('click', () => this.press(name));
     }
     const ab = document.getElementById('btnAct'); ab.addEventListener('touchstart', e => { this.actTouch = true; this.press('act'); e.preventDefault(); e.stopPropagation(); }, { passive: false }); for (const ev of ['touchend', 'touchcancel']) ab.addEventListener(ev, () => { this.actTouch = false; });
@@ -56,6 +56,7 @@ export class Input {
     if (this.touch && (this.jx || this.jy)) { this.mx = this.jx; this.mz = -this.jy; }
     else { this.mx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); this.mz = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0); if (!this.touch) this.sprint = !!(k.ShiftLeft || k.ShiftRight); }
     this.act = !!(k.KeyC || k.KeyV || this.actTouch); this.up = !!(k.Space || this.upTouch); this.down = !!k.KeyZ;
+    const g = this.pad; if (g) { if (g.mx || g.mz) { this.mx = g.mx; this.mz = g.mz; } if (g.sprint) this.sprint = true; else if (this.touch && !(this.jx || this.jy)) this.sprint = false; this.act = this.act || g.act; this.up = this.up || g.up; this.down = this.down || g.down; }
   }
 }
-const KEYMAP = { Space: 'jump', KeyE: 'use', KeyF: 'use', KeyQ: 'special', KeyG: 'special', KeyR: 'reload', Digit1: 'w1', Digit2: 'w2', KeyM: 'map', Tab: 'map', Escape: 'pause', KeyP: 'pause', KeyX: 'swap', KeyC: 'act', KeyV: 'act' };
+const KEYMAP = { Space: 'jump', KeyE: 'use', KeyF: 'use', KeyQ: 'special', KeyG: 'special', KeyR: 'reload', Digit1: 'w1', Digit2: 'w2', KeyM: 'map', Tab: 'map', Escape: 'pause', KeyP: 'pause', KeyX: 'swap', KeyC: 'act', KeyV: 'act', KeyT: 'switch' };

@@ -2,6 +2,7 @@ import { Input } from './input.js';
 import { UI, store } from './ui.js';
 import { Game } from './game.js';
 import { audio } from './audio.js';
+import { Pad } from './gamepad.js';
 
 const canvas = document.getElementById('game'), loading = document.getElementById('loading');
 
@@ -17,7 +18,8 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.mode && input.enabled && !ui.overlay) ui.pause(); });
   addEventListener('pointerdown', () => audio.init(), { once: true });
   let last = performance.now();
-  const loop = (t) => { requestAnimationFrame(loop); const dt = (t - last) / 1000; last = t; game.frame(dt); };
+  const pad = new Pad(input, ui, game);
+  const loop = (t) => { requestAnimationFrame(loop); const dt = (t - last) / 1000; last = t; pad.poll(Math.min(dt, 0.1)); game.frame(dt); };
   requestAnimationFrame(loop);
   loading.style.opacity = 0; setTimeout(() => loading.remove(), 700);
   ui.showMenu();

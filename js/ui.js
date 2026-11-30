@@ -99,12 +99,12 @@ export class UI {
   }
   act_relief() { if (this.spend < 25) { this.p.coins += 500; store.save(); audio.coin(); } this.showMenu(); }
   act_fs() { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); }
-  act_menu() { const m = this.game.mode; if (m && m.kind === 'open' && m.hud().locked) { this.act_resume(); this.toast("WARN:You can't slip away while you're being hunted."); return; } if (m) this.game.stop(); this.game.paused = false; this.showMenu(); }
+  act_menu() { const m = this.game.mode; if (m && m.kind === 'open' && m.hud().locked) { this.act_resume(); this.toast("WARN:You can't leave in the middle of a fight."); return; } if (m) this.game.stop(); this.game.paused = false; this.showMenu(); }
   act_open() { this.showSlots(); }
   act_setup(d) { const p = this.p; this.setup = { kind: d.k, faction: p.faction, cls: p.cls, stake: Math.min(100, STAKES.filter(s => s <= this.spend).pop() || 25), lobby: 'all' }; this.showSetup(); }
   showSetup() {
     const s = this.setup, p = this.p, br = s.kind === 'br'; if ($('nameIn')) p.name = $('nameIn').value;
-    this.html(`<div class="screen center">${card(br ? 'crown' : 'skirmish', br ? 'Battle Royale' : 'Skirmish', `<input id="nameIn" type="text" maxlength="14" placeholder="Callsign" value="${esc(p.name || '')}"><h3>Faction</h3>${this.factionPick(s.faction)}<h3>Role</h3>${this.classPick(s.faction, s.cls)}
+    this.html(`<div class="screen center">${card(br ? 'crown' : 'skirmish', br ? 'Battle Royale' : 'Skirmish', `<input id="nameIn" type="text" maxlength="14" placeholder="Callsign" value="${esc(p.name || '')}"><h3>Faction</h3>${this.factionPick(s.faction)}${br ? `<h3>Role</h3>${this.classPick(s.faction, s.cls)}` : `<p class="muted" style="margin-top:10px">You start as a random fighter and can take over any team-mate during the battle.</p>`}
       ${br ? `<h3>Lobby</h3><div class="tabs"><button class="opt ${s.lobby === 'all' ? 'on' : ''}" data-act="lobby" data-l="all"><b>All animals</b></button><button class="opt ${s.lobby === 'own' ? 'on' : ''}" data-act="lobby" data-l="own"><b>${FACTIONS[s.faction].name} only</b></button></div>` : ''}
       <h3>Stake</h3><div class="tabs">${STAKES.map(v => `<button class="opt ${v === s.stake ? 'on' : ''}" data-act="stake" data-v="${v}" ${v > this.spend ? 'disabled style="opacity:.4"' : ''}><b>${coin(v)}</b></button>`).join('')}</div>
       <p class="muted" style="margin-top:10px">${br ? `Payouts: 1st ${BR_TABLE[0][2]}× · 2nd ${BR_TABLE[1][2]}× · 3rd ${BR_TABLE[2][2]}× · 4th and 5th get their stake back.` : `Victory pays ${SKIRMISH_PAY}× your stake.`}</p>
@@ -114,7 +114,7 @@ export class UI {
   act_stake(d) { if (+d.v <= this.spend) { this.setup.stake = +d.v; this.showSetup(); } }
   act_deploy() {
     const s = this.setup, p = this.p; if (s.stake > this.spend) return;
-    p.name = (($('nameIn') ? $('nameIn').value : p.name) || '').trim() || 'Recruit' + Math.floor(Math.random() * 900 + 100); p.faction = s.faction; p.cls = s.cls;
+    p.name = (($('nameIn') ? $('nameIn').value : p.name) || '').trim() || 'Recruit' + Math.floor(Math.random() * 900 + 100); p.faction = s.faction; if (s.kind === 'skirmish') s.cls = CLASSES[s.faction][Math.floor(Math.random() * CLASSES[s.faction].length)].id; else p.cls = s.cls;
     p.coins -= s.stake; p.stats.games++; store.save();
     const fate = rollFate(s.kind), n = s.kind === 'br' ? BR_PLAYERS - 1 : 15, g = this.game;
     this.html(`<div class="overlay">${card('signal', '<span class="pulse"></span><span id="mmT">Searching for players</span>', `<p class="muted">${s.kind === 'br' ? (s.lobby === 'own' ? FACTIONS[s.faction].name + ' only lobby' : 'All animals lobby') : 'Random opponent · random location'} · region: South Pole</p><ul id="mmL"><li class="me">${esc(p.name)}<span>${ic(s.faction)}</span></li></ul>`, 'mm')}</div>`);
@@ -137,8 +137,9 @@ export class UI {
     this.open('pause', `<div class="overlay">${card('pause', 'Paused', `<p class="muted">${m.kind === 'open' ? 'Progress is saved automatically.' : 'The match is live. Leaving now forfeits your stake.'}</p><div class="gap"></div><div style="display:grid;gap:8px"><button class="btn orange block" data-act="resume">${ic('play')}Resume</button><button class="btn ghost block" data-act="settings">${ic('gear')}Settings</button><button class="btn ghost block" data-act="controls">${ic('info')}Controls</button><button class="btn red block" data-act="menu" ${lock ? 'disabled' : ''}>${m.kind === 'open' ? (lock ? "Can't leave: under attack" : 'Save and quit') : 'Forfeit and quit'}</button></div>`, 'slim')}</div>`, m.kind === 'open');
   }
   act_controls() {
-    const rows = [['Move', '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>'], ['Sprint, on land and in water', '<kbd>Shift</kbd>'], ['Penguin belly-slide (hold, downhill) · seal water dash · orca tail whack', '<kbd>C</kbd> or <kbd>V</kbd>'], ['Aim and fire', 'Mouse · <kbd>LMB</kbd>'], ['Zoom or scope (hold)', '<kbd>RMB</kbd>'], ['Jump', '<kbd>Space</kbd>'], ['Dive and surface', 'Swim forward while looking down or up · <kbd>Space</kbd> rises · <kbd>Z</kbd> sinks'], ['Swap weapon', '<kbd>1</kbd><kbd>2</kbd> · wheel'], ['Reload', '<kbd>R</kbd>'], ['Special ability', '<kbd>Q</kbd>'], ['Interact, vehicles, mission boards', '<kbd>E</kbd>'], ['Map', '<kbd>M</kbd>'], ['Touch', 'Left stick moves, drag the right side to aim, push the stick far to sprint']];
-    this.html(`<div class="overlay">${card('info', 'Controls', `<table class="table">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><div class="row foot"><span class="grow"></span><button class="btn" data-act="${this.game.mode ? 'resume' : 'menu'}">${ic('check')}OK</button></div>`)}</div>`);
+    const rows = [['Move', '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>'], ['Sprint, on land and in water', '<kbd>Shift</kbd>'], ['Penguin belly-slide (hold, downhill) · seal water dash · orca tail whack', '<kbd>C</kbd> or <kbd>V</kbd>'], ['Aim and fire', 'Mouse · <kbd>LMB</kbd>'], ['Zoom or scope (hold)', '<kbd>RMB</kbd>'], ['Jump', '<kbd>Space</kbd>'], ['Dive and surface', 'Swim forward while looking down or up · <kbd>Space</kbd> rises · <kbd>Z</kbd> sinks'], ['Swap weapon', '<kbd>1</kbd><kbd>2</kbd> · wheel'], ['Reload', '<kbd>R</kbd>'], ['Special ability', '<kbd>Q</kbd>'], ['Interact, vehicles, mission boards', '<kbd>E</kbd>'], ['Take over a team-mate (Skirmish)', '<kbd>T</kbd>'], ['Map', '<kbd>M</kbd>'], ['Touch', 'Left stick moves, drag the right side to aim, push the stick far to sprint']];
+    const padRows = [['Move · sprint', 'Left stick · click it'], ['Look', 'Right stick'], ['Fire · zoom or scope', '<kbd>RT</kbd> · <kbd>LT</kbd>'], ['Jump, hold to rise in water', '<kbd>A</kbd>'], ['Sink in water', 'D-pad down'], ['Slide · dash · tail whack', '<kbd>B</kbd> or <kbd>RB</kbd>'], ['Interact and reload', '<kbd>X</kbd>'], ['Swap weapon', '<kbd>Y</kbd>'], ['Special ability · siege gun', '<kbd>LB</kbd>'], ['Take over a team-mate (Skirmish)', 'D-pad up'], ['Pause · map', '<kbd>Start</kbd> · <kbd>Back</kbd>'], ['Menus', 'D-pad or left stick to move, <kbd>A</kbd> select, <kbd>B</kbd> back, right stick scrolls']];
+    this.html(`<div class="overlay">${card('info', 'Controls', `<h3 style="margin-top:0">Keyboard and mouse</h3><table class="table">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><h3>Controller</h3><table class="table">${padRows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><div class="row foot"><span class="grow"></span><button class="btn" data-act="${this.game.mode ? 'resume' : 'menu'}">${ic('check')}OK</button></div>`)}</div>`);
   }
   get art() { return this._art || (this._art = buildMapArt(this.game.world)); }
   toggleMap() {
@@ -210,6 +211,9 @@ export class UI {
       <div class="row foot"><span class="grow"></span><button class="btn" data-act="menu">${ic('check')}Got it</button></div>`)}</div>`);
   }
 
+  // the label for an action on whatever the player is holding: keyboard or controller
+  key(a) { const pad = this.game.input.padActive; return (pad ? { use: 'X', special: 'LB', act: 'B', switch: 'D-pad up' } : { use: 'E', special: 'Q', act: 'C', switch: 'T' })[a]; }
+
   // ---------- HUD: messages, pop-ups ----------
   toast(t) {
     let tone = '', icon = 'info'; const m = /^(WARN|BATTLE):/.exec(t); if (m) { t = t.slice(m[0].length); tone = m[1] === 'WARN' ? 'warn' : 'battle'; icon = m[1] === 'WARN' ? 'warn' : 'skirmish'; }
@@ -258,9 +262,10 @@ export class UI {
       if (this.topHtml !== info.top) $('topbar').innerHTML = this.topHtml = info.top;
       const ob = info.objective || ''; if (this.obShown !== ob) { this.obShown = ob; const w = ob.startsWith('WARN:'), el = $('objective'); el.classList.toggle('warn', w); el.innerHTML = (w ? ic('warn') : '') + esc(w ? ob.slice(5) : ob); }
       const dm = $('deadmsg'); dm.hidden = !info.dead; if (info.dead && this.dmShown !== info.dead) { this.dmShown = info.dead; const parts = info.dead.split(' · '); dm.innerHTML = `<b>${esc(parts[0])}</b><span>${esc(parts.slice(1).join(' · '))}</span>`; }
-      const q2 = shp ? (p.vehicle.cd3 > 0 ? null : 'Fire the siege gun') : info.prompt2, p2 = $('prompt2'); p2.hidden = !q2; if (q2) p2.innerHTML = `<kbd>Q</kbd>${esc(q2)}`;
+      const q2 = shp ? (p.vehicle.cd3 > 0 ? null : 'Fire the siege gun') : info.prompt2, p2 = $('prompt2'); p2.hidden = !q2; if (q2) p2.innerHTML = `<kbd>${this.key('special')}</kbd>${esc(q2)}`;
       let bh = ''; if (p.buff) for (const k in p.buff) { const left = p.buff[k] - g.time; if (left > 0) bh += `<div class="buff" style="--tone:${ITEMS[k].css}">${ic(ITEMS[k].icon)}<i style="width:${clamp(left / ITEMS[k].t * 100, 0, 100)}%"></i></div>`; } if (this.bfShown !== bh) { this.bfShown = bh; $('buffs').innerHTML = bh; }
-      const pr = $('prompt'); pr.hidden = !info.prompt; if (info.prompt) pr.innerHTML = `<kbd>E</kbd>${esc(info.prompt)}`; $('btnUse').style.visibility = info.prompt ? 'visible' : 'hidden'; if (info.prompt) $('btnUse').textContent = info.prompt.split(' ')[0].toUpperCase();
+      const pr = $('prompt'); pr.hidden = !info.prompt; if (info.prompt) pr.innerHTML = `<kbd>${this.key('use')}</kbd>${esc(info.prompt)}`; $('btnUse').style.visibility = info.prompt ? 'visible' : 'hidden'; if (info.prompt) $('btnUse').textContent = info.prompt.split(' ')[0].toUpperCase();
+      const sw = $('switch'), st = info.switchTo; sw.hidden = !st; if (st) { const lab = `${st.cls.name} · ${Math.round(st.pos.distanceTo(p.pos))} m`; if (this.swShown !== lab) { this.swShown = lab; sw.innerHTML = `<kbd>${this.key('switch')}</kbd>${ic('swap')}<span>Take over <b>${esc(lab)}</b></span>`; } }
       const dp = $('depth'), dv = p.under && p.alive ? (Math.max(0, -0.42 - p.pos.y)).toFixed(1) : null; dp.hidden = dv == null; if (dv != null && this.dpShown !== dv) { this.dpShown = dv; dp.innerHTML = `<small>Depth</small>${dv}<small>m</small>`; }
       this.coins(); $('crosshair').classList.toggle('foe', !!g.aimEnemy); $('crosshair').style.visibility = p.alive ? 'visible' : 'hidden';
     }

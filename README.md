@@ -32,7 +32,7 @@ Then open `http://localhost:8080`. To install as an app, host it over HTTPS (any
 | `js/modes.js` | Open World, Skirmish, Battle Royale and the outcome ("fate") system |
 | `js/ui.js` | Menus, HUD, minimap, save slots (localStorage) |
 | `js/input.js`, `js/audio.js` | Keyboard/mouse/touch input, synthesised sound |
-| `sw.js`, `manifest.webmanifest` | PWA shell. Bump `VERSION` in `sw.js` on each release |
+| `sw.js`, `manifest.json` | PWA shell. Bump `VERSION` in `sw.js` on each release |
 
 ## How outcomes work
 
@@ -64,3 +64,11 @@ The interface has its own look: stencilled display type (Big Shoulders Stencil),
 - **Gun crews**: anyone manning the mortar, cannon or howitzer in person stands at the breech and works it; orcas still fire by remote link.
 - **Leviathan**: the battleship at Blackfin Harbour can be boarded in Open World. It needs deep water, trains its turrets slowly, and carries a main battery, secondary guns and a siege gun that flattens buildings. See `shipGuns` in `js/game.js`.
 - Particles are soft sprites (`initParticles` in `js/game.js`): snow puffs, spray, bubbles, smoke, and flat ripples on the water.
+
+## Building
+
+There is nothing to compile. `./build.sh` copies the files the game needs into `build/`, which can be uploaded to any static host as it is.
+
+## Controllers
+
+Any standard controller works (Bluetooth or wired); see `js/gamepad.js` and the in-game Controls screen for the layout. Menus can be driven entirely from the controller.

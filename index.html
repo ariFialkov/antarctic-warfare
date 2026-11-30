@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preload" href="fonts/big-shoulders-stencil-display-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,6 +39,7 @@
   <div id="deadmsg" hidden></div>
   <div id="prompt" hidden></div>
   <div id="prompt2" hidden></div>
+  <div id="switch" hidden></div>
   <div id="mini"><canvas id="minimap" width="336" height="336"></canvas></div>
   <div id="status">
     <div id="buffs"></div>
@@ -60,10 +61,12 @@
     <button id="btnSpecial" class="tb" data-ic="star"></button>
     <button id="btnAct" class="tb" data-ic="dash"></button>
     <button id="btnReload" class="tb" data-ic="reload"></button>
+
     <button id="btnUse" class="tb wide">USE</button>
   </div>
   <button id="btnPause" class="tb sm" data-ic="pause"></button>
   <button id="btnMap" class="tb sm" data-ic="map"></button>
+  <button id="btnSwitch" class="tb sm" data-ic="user"></button>
 </div>
 
 <div id="ui"></div>

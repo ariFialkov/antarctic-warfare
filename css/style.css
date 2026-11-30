@@ -215,3 +215,13 @@ body.touch #depth { left: calc(50% - 130px); top: calc(50% - 70px); }
 #buffs { display: flex; gap: 5px; margin-bottom: 7px; min-height: 0; }
 .buff { position: relative; width: 38px; height: 38px; display: grid; place-items: center; background: var(--glass); color: var(--tone); clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px); animation: pop .25s; }
 .buff .ic { width: 22px; height: 22px; } .buff i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--tone); }
+
+/* take over a team-mate */
+#switch { position: absolute; right: max(16px, env(safe-area-inset-right)); top: 42%; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; background: var(--glass); border-right: 3px solid var(--sky); font-size: 14px; clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); }
+#switch .ic { color: var(--sky); } #switch b { color: #fff; } #switch kbd { background: #fff; color: var(--navy); }
+#btnSwitch { right: 190px; bottom: 150px; } body.touch #switch kbd { display: none; } body.touch #switch { top: 120px; right: 12px; font-size: 12px; }
+
+/* controller focus */
+.gpf { outline: 3px solid var(--orange) !important; outline-offset: 3px; filter: drop-shadow(0 0 10px rgba(255, 122, 26, .9)) !important; z-index: 2; transform: translateY(-2px); }
+.mode.gpf { transform: translateY(-8px); } input.gpf { outline-offset: 0; }
+#btnSwitch { right: max(112px, calc(env(safe-area-inset-right) + 112px)); bottom: auto; }

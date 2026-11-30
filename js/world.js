@@ -259,7 +259,7 @@ export class World {
       fragmentShader: 'varying vec3 vP; void main(){ float h=clamp(vP.y,0.0,1.0); vec3 c=mix(vec3(0.83,0.925,0.99),vec3(0.2,0.55,0.93),pow(h,0.55)); float s=pow(max(dot(vP,normalize(vec3(0.45,0.5,0.35))),0.0),350.0); c+=vec3(1.0,0.95,0.8)*s*1.5+vec3(1.0,0.9,0.7)*pow(max(dot(vP,normalize(vec3(0.45,0.5,0.35))),0.0),12.0)*0.25; gl_FragColor=vec4(c,1.0); }' }));
     s.add(this.sky);
     this.waterU = { t: { value: 0 }, fogC: { value: fogC }, fogN: { value: s.fog.near }, fogF: { value: s.fog.far } };
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.ShaderMaterial({ transparent: true, uniforms: this.waterU,
+    this.water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.ShaderMaterial({ transparent: true, side: THREE.DoubleSide, uniforms: this.waterU,
       vertexShader: 'varying vec3 vW; varying float vD; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; vec4 mv=viewMatrix*w; vD=-mv.z; gl_Position=projectionMatrix*mv; }',
       fragmentShader: 'uniform float t; uniform vec3 fogC; uniform float fogN; uniform float fogF; varying vec3 vW; varying float vD; void main(){ float n=sin(vW.x*0.23+t*1.2)*sin(vW.z*0.19-t)+sin((vW.x+vW.z)*0.07+t*0.6); vec3 c=mix(vec3(0.07,0.33,0.72),vec3(0.2,0.6,0.9),0.5+0.22*n); float n2=sin(vW.x*0.61-t*0.9+sin(vW.z*0.33+t*0.4)*1.7)*sin(vW.z*0.57+t*0.7+sin(vW.x*0.29-t*0.3)*1.9); c+=smoothstep(0.5,0.95,n2)*0.17*(1.0-smoothstep(30.0,240.0,vD)); float f=smoothstep(fogN,fogF,vD); gl_FragColor=vec4(mix(c,fogC,f),mix(0.74,1.0,f)); }' }));
     this.water.rotation.x = -Math.PI / 2; s.add(this.water);

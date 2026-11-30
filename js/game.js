@@ -45,7 +45,15 @@ export class Game {
     this.chars = []; this.vehicles = []; this.projs = []; this.ghosts = []; this.puffs = []; this.strikes = []; this.player = null; this.zoneMesh.visible = false; this.beacon.visible = false; this.ring.visible = false;
   }
   start(mode) { this.clear(); this.mode = mode; mode.game = this; this.time = 0; for (const l of this.world.locs) for (const pv of l.vehicles) { let x = pv.x, z = pv.z; if (VEH[pv.type].water && this.world.h(x, z) > -1.4) { const wp = this.world.waterPointNear(x, z, 120); if (!wp) continue; x = wp.x; z = wp.z; } this.spawnVehicle(pv.type, x, z, pv.yaw, pv.ac).f = pv.f; } mode.start(); this.input.setEnabled(true); this.ui.showHud(true); }
-  stop() { document.body.classList.remove('scoped'); this.scoped = false; if (this.mode && this.mode.dispose) this.mode.dispose(); this.clear(); this.mode = null; this.input.setEnabled(false); this.ui.showHud(false); }
+  // below the surface the world closes in: short blue visibility, no sky, the surface seen from underneath
+  setUnderwater(on) {
+    const W = this.world, f = this.scene.fog; this.uw = on;
+    if (on) { this.dryFog = { c: f.color.getHex(), n: f.near, f: f.far, bg: this.scene.background, wc: W.waterU.fogC.value }; f.color.set(0x1a66b4); f.near = 0.5; f.far = 62; this.scene.background = f.color; W.waterU.fogC.value = f.color; }
+    else if (this.dryFog) { f.color.set(this.dryFog.c); f.near = this.dryFog.n; f.far = this.dryFog.f; this.scene.background = this.dryFog.bg; W.waterU.fogC.value = this.dryFog.wc; }
+    W.waterU.fogN.value = f.near; W.waterU.fogF.value = f.far; W.sky.visible = !on; if (W.snow) W.snow.visible = !on; document.body.classList.toggle('underwater', on);
+  }
+  bubble(x, y, z, n = 1, size = 0.13, spread = 0.25) { for (let i = 0; i < n && this.puffs.length < 410; i++) this.puffs.push({ x: x + (Math.random() - 0.5) * spread, y: y + (Math.random() - 0.5) * spread, z: z + (Math.random() - 0.5) * spread, vx: (Math.random() - 0.5) * 0.6, vy: 0.5 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.6, life: 0, max: 1.2 + Math.random() * 1.4, size: size * (0.5 + Math.random()), col: 0xe4f6ff, b: 1, ph: Math.random() * 6 }); }
+  stop() { if (this.uw) this.setUnderwater(false); document.body.classList.remove('scoped'); this.scoped = false; if (this.mode && this.mode.dispose) this.mode.dispose(); this.clear(); this.mode = null; this.input.setEnabled(false); this.ui.showHud(false); }
   hostile(a, b) { if (a === b) return false; return this.mode && this.mode.hostile ? this.mode.hostile(a, b) : a.team !== b.team; }
 
   // ---------- characters ----------
@@ -61,6 +69,7 @@ export class Game {
     c.hp = c.maxHp; c.pos.y = this.world.ground(o.x, o.z);
     if (!c.isPlayer) c.ai = { think: Math.random() * 0.3, target: null, forced: null, los: false, react: 0, goal: null, idle: Math.random() * 2, home: o.home || { x: o.x, z: o.z, r: 30 }, strafe: 0, strafeT: 0, burst: 3, pause: 0, errY: 0, errP: 0, sight: 70, stuckT: 0, lastX: o.x, lastZ: o.z, passive: !!o.passive, pref: 30 };
     model.setWeapon(c.weapons[0].id); if (c.ai) this.botLoadout(c);
+    model.root.rotation.order = 'YXZ'; c.vy = 0; c.under = false; c.diveP = 0; c.breathT = 1 + Math.random() * 3;
     this.scene.add(model.root); this.chars.push(c); this.animate(c, 0);
     return c;
   }
@@ -91,7 +100,7 @@ export class Game {
       this.damage(o, 70, c, 'whack'); const kx = o.pos.x - c.pos.x, kz = o.pos.z - c.pos.z, kl = Math.hypot(kx, kz) || 1; o.knock = 0.55; o.vel.x = kx / kl * 16; o.vel.z = kz / kl * 16; if (!o.swim) { o.vel.y = 6; o.onGround = false; } }
     for (const v of this.vehicles) if (!v.dead && Math.hypot(v.pos.x - tx, v.pos.z - tz) < R + VEH[v.type].r) this.hitVehicle(v, 80, c);
   }
-  move(c, dt, mx, mz, sprint, jump, act) {
+  move(c, dt, mx, mz, sprint, jump, act, vert = 0) {
     const w = this.world; let h = w.h(c.pos.x, c.pos.z);
     if (c.waterOnly) { if (h < -0.7) { c.wetX = c.pos.x; c.wetZ = c.pos.z; } else if (h > -0.3 && c.wetX != null) { c.pos.x = c.wetX; c.pos.z = c.wetZ; h = w.h(c.pos.x, c.pos.z); c.vel.set(0, 0, 0); } } // shoved ashore: slip back
     c.swim = h < -0.6 && c.pos.y < 0.2;
@@ -122,7 +131,14 @@ export class Game {
     w.collide(c.pos, Math.min(c.r * 0.8, 1.1));
     c.pos.x = clamp(c.pos.x, X0 + 25, -X0 - 25); c.pos.z = clamp(c.pos.z, Z0 + 25, -Z0 - 25);
     const b = this.mode && this.mode.bounds; if (b) { const dx = c.pos.x - b.x, dz = c.pos.z - b.z, d = Math.hypot(dx, dz); if (d > b.r) { c.pos.x = b.x + dx / d * b.r; c.pos.z = b.z + dz / d * b.r; } }
-    const g = w.ground(c.pos.x, c.pos.z);
+    const g = w.ground(c.pos.x, c.pos.z), hn = w.h(c.pos.x, c.pos.z);
+    if (c.swim && hn < -0.6) {
+      // in the water there is a third axis: anywhere between the surface and just above the seabed
+      const floor = Math.min(g, hn + 0.45), tv = clamp(vert, -1, 1) * c.swimSp * (sprint ? 1.0 : 0.7); c.vy += (tv - c.vy) * Math.min(1, dt * 5);
+      c.pos.y = clamp(c.pos.y + c.vy * dt, floor, g); if ((c.pos.y >= g && c.vy > 0) || (c.pos.y <= floor && c.vy < 0)) c.vy = 0;
+      c.onGround = true; c.vel.y = 0; c.under = c.pos.y < g - 0.5; return;
+    }
+    c.under = false; c.vy = 0;
     if (jump && c.onGround && !c.swim) { c.vel.y = 7.5; c.onGround = false; }
     if (!c.onGround) { c.vel.y -= 20 * dt; c.pos.y += c.vel.y * dt; if (c.pos.y <= g) { c.pos.y = g; c.onGround = true; c.vel.y = 0; } }
     else if (c.pos.y - g > 0.6) { c.onGround = false; c.vel.y = 0; } else c.pos.y = g;
@@ -145,6 +161,7 @@ export class Game {
     if (slot.ammo <= 0) { this.startReload(c); return false; }
     slot.ammo--; c.cd = 1 / w.rate; c.recoil = 1; c.lastShot = this.time;
     const m = this.muzzle(c, _a), g = w.type === 'launcher' ? 16 : w.type === 'flame' ? 4 : 0;
+    if (m.y < -0.3 && dist < 80) this.bubble(m.x, m.y, m.z, w.type === 'launcher' || w.type === 'shotgun' ? 6 : 2, 0.075, 0.25);
     const dir = g > 10 ? this.ballistic(m, aimPoint, w.speed, g, _b) : _b.copy(aimPoint).sub(m).normalize();
     for (let i = 0; i < (w.pellets || 1); i++) {
       const s = w.spread * spreadMul; _c.set(dir.x + (Math.random() - 0.5) * 2 * s, dir.y + (Math.random() - 0.5) * 2 * s, dir.z + (Math.random() - 0.5) * 2 * s).normalize();
@@ -273,7 +290,9 @@ export class Game {
     const kind = c.model.kind;
     if (kind === 'orca' && c.actCd <= 0 && t && t.alive && Math.hypot(t.pos.x - c.pos.x, t.pos.z - c.pos.z) < c.len * 4 + 3 + t.r) this.ability(c);
     else if (kind === 'seal' && c.swim && sprint && c.actCd <= 0 && Math.random() < dt * 0.5) this.ability(c);
-    this.move(c, dt, mx, mz, sprint, jump, sprint);
+    // swimmers on the move with no shot to take go under and come back up to fight
+    let vert = 0; if (c.swim) { const wantY = sprint && !(t && ai.los) && ai.wantMove ? (c.waterOnly ? -3 : -1.9) : 0; vert = clamp((wantY - c.pos.y) * 1.2, -1, 1); if (t && ai.los && t.under) vert = clamp((t.pos.y - c.pos.y) * 0.8, -1, 1); }
+    this.move(c, dt, mx, mz, sprint, jump, sprint, vert);
   }
 
   // ---------- vehicles ----------
@@ -358,7 +377,11 @@ export class Game {
         if (inp.take('use')) { const ht = this.hitchTarget(v); if (ht) { v.towing = ht; ht.towedBy = v; this.ui.toast('Trailer hitched. Tow the Manta to the water to launch it.'); } else this.exitVehicle(p); }
       } else {
         const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
-        this.move(p, dt, fx * inp.mz - fz * inp.mx, fz * inp.mz + fx * inp.mx, inp.sprint && !ads && inp.mz > 0, inp.take('jump'), inp.act);
+        // depth follows the view: swim forward while looking down to dive, up to rise. Space rises, Z sinks.
+        let vert = 0, hk = 1; const sp = Math.sin(this.camPitch);
+        if (p.swim) { if (p.under) { vert = sp * inp.mz * 1.5; hk = Math.max(0.3, Math.cos(this.camPitch)); } else if (this.camPitch < -0.3 && inp.mz > 0.2) vert = sp * inp.mz * 1.5; if (inp.up) vert += 1; if (inp.down) vert -= 1;
+          if (!this.swimTip && !p.waterOnly) { this.swimTip = true; this.ui.toast(inp.touch ? 'Swim forward while looking down to dive, up to surface.' : 'Look down and swim forward to dive. Space rises, Z sinks.'); } }
+        this.move(p, dt, (fx * inp.mz - fz * inp.mx) * hk, (fz * inp.mz + fx * inp.mx) * hk, inp.sprint && !ads && inp.mz > 0, inp.take('jump'), inp.act, vert);
         if (inp.take('act')) this.ability(p);
         const firing = inp.fire || ads || this.time - p.lastShot < 0.5, moving = Math.hypot(p.vel.x, p.vel.z) > 1;
         if (firing || !moving) p.yaw += angDiff(this.camYaw, p.yaw) * Math.min(1, dt * (firing ? 25 : 6)); else p.yaw += angDiff(Math.atan2(p.vel.x, p.vel.z), p.yaw) * Math.min(1, dt * 10);
@@ -379,14 +402,16 @@ export class Game {
     let D = dist; for (let s = 0.25; s <= 1.001; s += 0.125) { const t = dist * s; if (w.pointBlocked(pivot.x - dir.x * t + rx * sh, pivot.y - dir.y * t + 0.2, pivot.z - dir.z * t + rz * sh)) { D = Math.max(0.6, t - dist * 0.125 - 0.2); break; } }
     this.camDist = lerp(this.camDist || D, D, D < (this.camDist || D) ? 1 : Math.min(1, dt * 6));
     const cam = this.camera; cam.position.set(pivot.x - dir.x * this.camDist + rx * sh, pivot.y - dir.y * this.camDist + 0.35, pivot.z - dir.z * this.camDist + rz * sh);
-    cam.position.y = Math.max(cam.position.y, w.ground(cam.position.x, cam.position.z) + 0.4, 0.3);
+    if (p.under && !v) { cam.position.y = Math.max(cam.position.y, w.h(cam.position.x, cam.position.z) + 0.4); if (cam.position.y > -0.3 && cam.position.y < 0.25) cam.position.y = cam.position.y > -0.03 ? 0.25 : -0.3; }
+    else cam.position.y = Math.max(cam.position.y, w.ground(cam.position.x, cam.position.z) + 0.4, 0.3);
+    const uw = cam.position.y < -0.05 && w.h(cam.position.x, cam.position.z) < -0.3; if (uw !== !!this.uw) this.setUnderwater(uw);
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2); cam.position.x += (Math.random() - 0.5) * this.shake * 0.5; cam.position.y += (Math.random() - 0.5) * this.shake * 0.5; }
     cam.rotation.set(this.camPitch, this.camYaw + Math.PI, 0);
     // aim point: march the crosshair ray
     const range = (v ? 160 : wd.type === 'melee' ? 6 : wd.range) + this.camDist; let hitT = range; this.aimEnemy = null;
     for (let t = this.camDist + 1; t < range; t += 1.3) {
       const x = cam.position.x + dir.x * t, y = cam.position.y + dir.y * t, z = cam.position.z + dir.z * t;
-      if (w.pointBlocked(x, y, z) || y < -0.4) { hitT = t; break; }
+      if (w.pointBlocked(x, y, z) || (y < -0.4 && !p.under && !this.uw)) { hitT = t; break; }
       let found = false; for (const o of this.chars) { if (!o.alive || o === p) continue; const dx = o.pos.x - x, dy = o.pos.y + o.h * 0.5 - y, dz = o.pos.z - z; if (dx * dx + dy * dy * 0.6 + dz * dz < (o.r + 0.5) ** 2) { found = true; if (this.hostile(p, o)) this.aimEnemy = o; break; } }
       if (found) { hitT = t; break; }
     }
@@ -410,6 +435,12 @@ export class Game {
       c.bodyYaw += angDiff(tgt, c.bodyYaw) * Math.min(1, dt * (wh ? 9 : orca ? 4.5 : 9));
       if (!orca) { const tw = angDiff(c.yaw, c.bodyYaw); if (Math.abs(tw) > max) c.bodyYaw = c.yaw - Math.sign(tw) * max; } }
     c.twist = angDiff(c.yaw, c.bodyYaw);
+    const hs = Math.hypot(c.vel.x, c.vel.z), wetA = c.swim && c.alive && !c.vehicle; c.diveP = lerp(c.diveP, wetA ? clamp(-Math.atan2(c.vy, Math.max(hs, 2.5)), -0.95, 0.95) : 0, Math.min(1, dt * 6)); m.root.rotation.x = c.diveP;
+    if (wetA && c.under && dt > 0 && this.player && Math.abs(c.pos.x - this.player.pos.x) + Math.abs(c.pos.z - this.player.pos.z) < 90) { // breath from the mouth, a trail from whatever is doing the kicking
+      const fx = Math.sin(c.bodyYaw), fz = Math.cos(c.bodyYaw), orca = m.kind === 'orca', seal = m.kind === 'seal';
+      c.breathT -= dt; if (c.breathT <= 0) { c.breathT = 2 + Math.random() * 2.5; const hd = orca ? c.len * 1.6 : seal ? 1.0 * c.sc : 0.5; this.bubble(c.pos.x + fx * hd, c.pos.y + c.h * (orca ? 0.75 : seal ? 0.6 : 0.5), c.pos.z + fz * hd, orca ? 5 : 3, orca ? 0.15 : 0.08, 0.2); }
+      if (hs > 1.5 && Math.random() < dt * (2 + hs * 0.9)) { const bk = orca ? c.len * 1.9 : seal ? 1.1 * c.sc : 0.9; this.bubble(c.pos.x - fx * bk, c.pos.y + c.h * 0.35, c.pos.z - fz * bk, 1, orca ? 0.12 : 0.06, orca ? 0.9 : 0.4); }
+    }
     m.animate(c, dt, this.time);
     if (c.vehicle && !c.remote) { const s = VEH[c.vehicle.type].seat; m.root.visible = s > -5; m.root.position.set(c.pos.x, c.pos.y + s, c.pos.z); }
     else m.root.position.set(c.pos.x, c.pos.y - (c.alive ? 0 : Math.max(0, c.deadT - 3) * 0.6), c.pos.z);
@@ -448,6 +479,12 @@ export class Game {
       const pr = this.projs[i], p = pr.p; pr.life -= dt; pr.v.y -= pr.g * dt;
       const ox = p.x, oy = p.y, oz = p.z; p.addScaledVector(pr.v, dt); let hit = null, done = pr.life <= 0;
       const sx = p.x - ox, sy = p.y - oy, sz = p.z - oz, sl2 = sx * sx + sy * sy + sz * sz;
+      if (p.y < -0.25 && w.h(p.x, p.z) < -0.3) { // through water: a splash going in, then heavy drag and a string of bubbles
+        if (pr.flame) done = true;
+        if (!pr.wet) { pr.wet = true; if (oy >= -0.25) { for (let k = 0; k < 5; k++) this.puff(p.x, 0.1, p.z, 1, 0xffffff, 1.6 + pr.size * 3, 0.3 + pr.size); } }
+        pr.v.multiplyScalar(1 - Math.min(0.9, dt * 1.9)); pr.bt = (pr.bt || 0) + Math.sqrt(sl2); while (pr.bt > 1.3) { pr.bt -= 1.3; const q = Math.random(); this.bubble(ox + sx * q, oy + sy * q, oz + sz * q, 1, 0.04 + pr.size * 0.22, 0.1); }
+        if (pr.v.lengthSq() < 49) { done = true; this.bubble(p.x, p.y, p.z, 3, 0.1); }
+      } else pr.wet = false;
       for (const o of this.chars) {
         if (!o.alive || o === pr.owner || (pr.owner && !this.hostile(pr.owner, o))) continue;
         const cx = o.pos.x - ox, cy = o.pos.y + o.h * 0.5 - oy, cz = o.pos.z - oz, t = clamp((cx * sx + cy * sy + cz * sz) / sl2, 0, 1), dx = cx - sx * t, dy = (cy - sy * t) * 0.75, dz = cz - sz * t, r = o.r + pr.size * 0.5 + (pr.owner && pr.owner.isPlayer ? 0.18 : 0);
@@ -458,7 +495,7 @@ export class Game {
         _pv.set(ox, oy, oz);
         for (const sp of w.specials) { const dx = sp.c.x - p.x, dz = sp.c.z - p.z; if (dx * dx + dz * dz < sp.reach * sp.reach && sp.test(_pv, p, pr, this.fx, this)) { done = true; break; } }
         if (!done && !pr.flame) for (const v of this.vehicles) { if (!v.model.root.visible || (pr.owner && pr.owner.vehicle === v)) continue; const vd = VEH[v.type], vr = vd.r * 0.85, dx = p.x - v.pos.x, dz = p.z - v.pos.z; if (dx * dx + dz * dz < vr * vr && p.y > v.pos.y - 0.4 && p.y < v.pos.y + Math.min(4.5, (vd.camH || 2.6) * 0.8)) { this.fx.impactVehicle(v, p, _pv, pr); done = true; break; } }
-        if (!done) { const wc = w.blocker(p.x, p.y, p.z) || w.blocker(ox + sx * 0.5, oy + sy * 0.5, oz + sz * 0.5); if (wc) { done = true; this.fx.lastOwner = pr.owner; this.fx.impactWorld(p, _pv, pr, wc === 1 ? null : wc); } else if (p.y < -0.3) done = true; }
+        if (!done) { const wc = w.blocker(p.x, p.y, p.z) || w.blocker(ox + sx * 0.5, oy + sy * 0.5, oz + sz * 0.5); if (wc) { done = true; this.fx.lastOwner = pr.owner; this.fx.impactWorld(p, _pv, pr, wc === 1 ? null : wc); } }
       }
       if (hit || done) {
         if (pr.blast) this.explode(p, pr.blast, pr.dmg, pr.owner); else { if (hit) this.damage(hit, pr.dmg, pr.owner); if (!pr.flame || hit) this.puff(p.x, p.y, p.z, pr.flame ? 1 : 4, pr.col, 1.5, 0.3); }
@@ -471,7 +508,7 @@ export class Game {
       this.projMesh.setMatrixAt(n, _d.matrix); this.projMesh.setColorAt(n, _col.set(pr.col)); n++;
       if (!pr.flame) { // dark rim + blue streak so white snowballs read against white snow
         const st = pr.size + sp * 0.006; _d.scale.set(pr.size * 1.5 + 0.05, pr.size * 1.5 + 0.05, st * 1.12 + 0.08); _d.updateMatrix(); this.outMesh.setMatrixAt(n2, _d.matrix);
-        const tl = Math.min(sp * 0.2, 34, pr.trav - pr.size * 0.5), wd = pr.size * 0.85; this.trail(n2, p, pr.v, sp, tl, wd); pr.tl = tl; n2++;
+        const tl = Math.min(sp * 0.2, 34, pr.trav - pr.size * 0.5) * (pr.wet ? 0.3 : 1), wd = pr.size * 0.85; this.trail(n2, p, pr.v, sp, tl, wd); pr.tl = tl; n2++;
       }
     }
     // fading remnants of trails whose snowball has just landed
@@ -497,6 +534,10 @@ export class Game {
     let n = 0; _d.rotation.set(0, 0, 0);
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const f = this.puffs[i]; f.life += dt; if (f.life > f.max) { this.puffs.splice(i, 1); continue; }
+      if (f.b) { // air bubbles wobble upward and burst at the surface
+        f.vy += (1.7 - f.vy) * dt * 2; f.x += (f.vx + Math.sin(f.life * 7 + f.ph) * 0.25) * dt; f.y += f.vy * dt; f.z += (f.vz + Math.cos(f.life * 6 + f.ph) * 0.25) * dt; f.vx *= 1 - dt * 2; f.vz *= 1 - dt * 2;
+        if (f.y > -0.06) { this.puffs.splice(i, 1); continue; } const kb = f.life / f.max;
+        _d.position.set(f.x, f.y, f.z); _d.scale.setScalar(f.size * Math.min(1, f.life * 8) * (kb > 0.85 ? (1 - kb) / 0.15 : 1)); _d.updateMatrix(); this.puffMesh.setMatrixAt(n, _d.matrix); this.puffMesh.setColorAt(n, _col.set(f.col)); n++; continue; }
       f.vy -= 4 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; const k = f.life / f.max;
       _d.position.set(f.x, f.y, f.z); _d.scale.setScalar(f.size * (0.5 + k) * (1 - k * k) * 2); _d.updateMatrix(); this.puffMesh.setMatrixAt(n, _d.matrix); this.puffMesh.setColorAt(n, _col.set(f.col)); n++;
     }

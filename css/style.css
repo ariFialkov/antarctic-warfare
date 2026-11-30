@@ -203,3 +203,10 @@ body.touch #status { left: 50%; transform: translateX(-50%); bottom: 8px; width:
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: block; } }
 @media (max-width: 860px) { .modes { grid-template-columns: 1fr; max-width: 440px; gap: 12px; } .mode { flex-direction: row; } .mode .art { width: 38%; aspect-ratio: auto; } .mode .hero { display: none; } .mode .txt { border-top: 0; border-left: 4px solid var(--tone, var(--orange)); } .mode b { font-size: 24px; } .mode small { font-size: 12.500px; } .slots { grid-template-columns: 1fr; } .slot { min-height: 0; } .card > .bd { padding: 14px 16px 16px; } .mm ul { columns: 1; } .tagline { display: none; } }
 @media (max-height: 540px) { .modes { grid-template-columns: repeat(3, 1fr); max-width: none; gap: 10px; } .mode { flex-direction: column; } .mode .art { width: auto; aspect-ratio: 16 / 5; } .mode .txt { border-left: 0; border-top: 4px solid var(--tone, var(--orange)); padding: 8px 12px 10px; } .mode b { font-size: 22px; } .mode small { display: none; } .logo b { font-size: 44px; } #mini { width: 116px; height: 116px; } #coinsHud { left: 144px; font-size: 20px; } #touchbtns { transform: scale(.88); transform-origin: bottom right; } #objective { font-size: 12.500px; } }
+
+/* underwater */
+#uw { position: absolute; inset: 0; opacity: 0; transition: opacity .35s; pointer-events: none; background: radial-gradient(120% 90% at 50% 30%, rgba(40, 150, 230, .10) 0%, rgba(10, 60, 140, .34) 60%, rgba(4, 22, 60, .72) 100%), linear-gradient(180deg, rgba(120, 210, 255, .14), rgba(4, 30, 80, .26)); }
+body.underwater #uw { opacity: 1; }
+#depth { position: absolute; left: calc(50% - 150px); top: calc(50% - 14px); display: flex; align-items: baseline; gap: 5px; padding: 3px 12px 4px 10px; background: var(--glass); border-right: 3px solid var(--sky); font: 800 22px var(--display); letter-spacing: .04em; clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px); }
+#depth small { font: 600 11px var(--font); letter-spacing: .16em; text-transform: uppercase; color: var(--sky); }
+body.touch #depth { left: calc(50% - 130px); top: calc(50% - 70px); }

@@ -17,7 +17,7 @@ export class Input {
   }
   press(name) { if (name) this.edges[name] = true; }
   take(name) { const v = this.edges[name]; this.edges[name] = false; return !!v; }
-  setEnabled(on) { this.enabled = on; if (!on) { this.fire = false; this.ads = false; this.actTouch = false; this.keys = {}; this.edges = {}; this.jx = this.jy = 0; if (document.pointerLockElement) document.exitPointerLock(); } else if (!this.touch) this.canvas.requestPointerLock?.(); }
+  setEnabled(on) { this.enabled = on; if (!on) { this.fire = false; this.ads = false; this.actTouch = false; this.upTouch = false; this.keys = {}; this.edges = {}; this.jx = this.jy = 0; if (document.pointerLockElement) document.exitPointerLock(); } else if (!this.touch) this.canvas.requestPointerLock?.(); }
   initTouch() {
     document.body.classList.add('touch');
     const stick = document.getElementById('stick'), nub = document.getElementById('nub'); this.jx = this.jy = 0;
@@ -48,13 +48,14 @@ export class Input {
       const el = document.getElementById(id); el.addEventListener('touchstart', e => { this.press(name); e.preventDefault(); e.stopPropagation(); }, { passive: false }); el.addEventListener('click', () => this.press(name));
     }
     const ab = document.getElementById('btnAct'); ab.addEventListener('touchstart', e => { this.actTouch = true; this.press('act'); e.preventDefault(); e.stopPropagation(); }, { passive: false }); for (const ev of ['touchend', 'touchcancel']) ab.addEventListener(ev, () => { this.actTouch = false; });
+    const jb = document.getElementById('btnJump'); jb.addEventListener('touchstart', () => { this.upTouch = true; }, { passive: true }); for (const ev of ['touchend', 'touchcancel']) jb.addEventListener(ev, () => { this.upTouch = false; });
     const ads = document.getElementById('btnAds'); ads.addEventListener('touchstart', e => { this.ads = !this.ads; ads.classList.toggle('on', this.ads); e.preventDefault(); }, { passive: false });
   }
   update() {
     const k = this.keys;
     if (this.touch && (this.jx || this.jy)) { this.mx = this.jx; this.mz = -this.jy; }
     else { this.mx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); this.mz = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0); if (!this.touch) this.sprint = !!(k.ShiftLeft || k.ShiftRight); }
-    this.act = !!(k.KeyC || k.KeyV || this.actTouch);
+    this.act = !!(k.KeyC || k.KeyV || this.actTouch); this.up = !!(k.Space || this.upTouch); this.down = !!k.KeyZ;
   }
 }
 const KEYMAP = { Space: 'jump', KeyE: 'use', KeyF: 'use', KeyQ: 'special', KeyG: 'special', KeyR: 'reload', Digit1: 'w1', Digit2: 'w2', KeyM: 'map', Tab: 'map', Escape: 'pause', KeyP: 'pause', KeyX: 'swap', KeyC: 'act', KeyV: 'act' };

@@ -180,8 +180,8 @@ export function makeChar(faction, cls) {
 
 function drive(m, c, dt) {
   const s = m.st, sp = c.vehicle ? 0 : Math.hypot(c.vel.x, c.vel.z);
-  s.vig = damp(s.vig || 0, c.sprinting && c.swim ? 1 : 0, 6, dt); s.move = damp(s.move, Math.min(1.25, sp / 5) * (1 + s.vig * 0.5), 9, dt); s.prone = damp(s.prone, c.sliding && c.alive ? 1 : 0, 7, dt); s.swim = damp(s.swim, c.swim ? 1 : 0, 5, dt); s.dead = damp(s.dead, c.alive ? 0 : 1, 6, dt);
-  s.aim = damp(s.aim, clamp(c.pitch, -0.9, 0.9), 16, dt); s.phase += dt * (2.4 + sp * (m.kind === 'biped' ? 1.15 : 0.7)) * (1 + (s.vig || 0) * 0.35) * (c.back ? -1 : 1); s.flinch = c.flash; s.tw = damp(s.tw || 0, c.twist || 0, 18, dt);
+  s.spr = damp(s.spr || 0, c.sprinting || c.dash > 0 ? 1 : 0, 5, dt); s.move = damp(s.move, Math.min(1.25, sp / 5), 9, dt); s.prone = damp(s.prone, c.sliding && c.alive ? 1 : 0, 7, dt); s.swim = damp(s.swim, c.swim ? 1 : 0, 5, dt); s.dead = damp(s.dead, c.alive ? 0 : 1, 6, dt);
+  s.aim = damp(s.aim, clamp(c.pitch, -0.9, 0.9), 16, dt); s.phase += dt * (m.kind === 'biped' ? 2.4 + sp * 1.15 : 1.8 + sp * 0.46) * (c.back ? -1 : 1); s.flinch = c.flash; s.tw = damp(s.tw || 0, c.twist || 0, 18, dt);
   const by = c.bodyYaw == null ? c.yaw : c.bodyYaw; if (s.yaw == null) s.yaw = by; let dy = (by - s.yaw) % 6.2832; if (dy > Math.PI) dy -= 6.2832; if (dy < -Math.PI) dy += 6.2832; s.yaw = by; if (dt > 1e-4) s.lean = damp(s.lean, clamp(dy / dt * 0.14, -1, 1), 5, dt);
   s.blinkT -= dt; if (s.blinkT < 0) { s.blinkT = 2 + Math.random() * 4; s.blink = 0.13; } s.blink -= dt; m.B.eyes.scale.y = s.blink > 0 || !c.alive ? 0.12 : 1;
   s.rl = damp(s.rl || 0, c.reload > 0 && c.alive ? 1 : 0, 9, dt);
@@ -223,29 +223,38 @@ const ANIM = {
     hands(m, c, D * 0.8, sw * 0.14 * mv);
   },
   seal(m, c, dt, time) {
-    const B = m.B, s = m.st, k = m.cfg, D = s.dead, S = s.swim, L = (1 - S) * (1 - D * 0.85), mv = s.move, ph = s.phase, gal = Math.sin(ph) * Math.min(1, mv) * L, pm = Math.max(mv, 0.2);
-    B.pelvis.position.y = k.y0 + Math.abs(Math.sin(ph)) * 0.07 * mv * L - S * 0.05 + S * Math.sin(time * 2 + m.seed) * 0.02 - D * 0.04;
-    B.pelvis.rotation.set(gal * 0.16 + s.flinch * 0.08, S * Math.sin(ph) * 0.1 * mv, -s.lean * 0.2 + D * 1.4); B.pelvis.scale.setScalar(1 + s.flinch * 0.05);
+    // On land the spine swings side to side and the animal bounds when it sprints; in the water it beats up and down.
+    // Cruising uses small lazy strokes, sprinting long hard ones. A dash is a tucked barrel roll.
+    const B = m.B, s = m.st, k = m.cfg, D = s.dead, S = s.swim, L = (1 - S) * (1 - D * 0.85), mv = s.move, ph = s.phase, sp = s.spr, pm = Math.max(mv, 0.2);
+    const ru = c.roll > 0 ? 1 - c.roll / 0.55 : 0, roll = ru > 0 ? smooth(ru) * 6.2832 : 0, tuck = ru > 0 ? Math.sin(ru * Math.PI) : 0;
+    const aL = Math.min(1, mv) * L * (0.7 + 0.5 * sp), gal = Math.sin(ph * 2) * Math.min(1, mv) * L * sp * 0.7, aS = S * pm * (0.5 + 0.75 * sp) * (1 - tuck) * (1 - D);
+    B.pelvis.position.y = k.y0 + Math.abs(Math.sin(ph)) * 0.03 * mv * L + Math.max(0, gal) * 0.09 - S * 0.05 + S * Math.sin(time * 2 + m.seed) * 0.02 + Math.sin(ph) * 0.035 * aS - D * 0.04;
+    B.pelvis.rotation.set(gal * 0.16 + Math.sin(ph) * 0.1 * aS + s.flinch * 0.08, Math.sin(ph) * 0.13 * aL, Math.sin(ph) * 0.06 * aL - s.lean * 0.2 + D * 1.4 + roll); B.pelvis.scale.setScalar(1 + s.flinch * 0.05);
     const tw = s.tw * (1 - D);
-    B.lumbar.rotation.set(-0.5 * L - gal * 0.2 + Math.sin(time * 1.6 + m.seed) * 0.012, -S * Math.sin(ph - 0.8) * 0.14 * mv + tw * 0.4, 0);
-    B.thorax.rotation.set(-0.55 * L + gal * 0.14 - s.aim * 0.18 * L - c.recoil * 0.04, -S * Math.sin(ph - 1.6) * 0.08 * mv + tw * 0.6, 0);
+    B.lumbar.rotation.set(-0.5 * L - gal * 0.2 - Math.sin(ph - 0.8) * 0.2 * aS + Math.sin(time * 1.6 + m.seed) * 0.012, -Math.sin(ph - 0.9) * 0.24 * aL + tw * 0.4, 0);
+    B.thorax.rotation.set(-0.55 * L + gal * 0.14 + Math.sin(ph - 1.6) * 0.07 * aS - s.aim * 0.18 * L - c.recoil * 0.04, -Math.sin(ph - 1.8) * 0.1 * aL + tw * 0.6, 0);
     const look = (1 - Math.min(1, mv)) * (1 - D);
-    B.neck.rotation.set(0.3 * L - s.aim * 0.2, Math.sin(time * 0.55 + m.seed * 2) * 0.22 * look, 0);
+    B.neck.rotation.set(0.3 * L - s.aim * 0.2 - Math.sin(ph - 1.6) * 0.05 * aS, Math.sin(time * 0.55 + m.seed * 2) * 0.22 * look + Math.sin(ph - 1.8) * 0.08 * aL, 0);
     B.head.rotation.set(0.72 * L - s.aim * 0.25 - S * 0.1 + D * 0.3 + Math.sin(time * 0.8 + m.seed) * 0.03 * look, Math.sin(time * 0.55 + m.seed * 2) * 0.25 * look, s.lean * 0.1);
-    B.tail.rotation.set(L * (0.22 - gal * 0.35), S * Math.sin(ph + 1.2) * 0.42 * pm, 0);
-    B.hfL.rotation.set(0, -0.25 - L * 0.35 + S * Math.sin(ph + 2.2) * 0.5 * pm, L * 0.3); B.hfR.rotation.set(0, 0.25 + L * 0.35 + S * Math.sin(ph + 2.2) * 0.5 * pm, -L * 0.3);
+    B.tail.rotation.set(L * (0.22 - gal * 0.35) + Math.sin(ph + 1.2) * 0.5 * aS, Math.sin(ph + 1.0) * 0.38 * aL, 0);
+    const hf = Math.sin(ph + 2.1) * 0.6 * aS, spl = 0.25 + L * 0.35 - tuck * 0.2;
+    B.hfL.rotation.set(hf, -spl + Math.sin(ph + 1.6) * 0.2 * aL, L * 0.3); B.hfR.rotation.set(hf, spl + Math.sin(ph + 1.6) * 0.2 * aL, -L * 0.3);
     const cp = B.pelvis.rotation.x + B.lumbar.rotation.x + B.thorax.rotation.x, g = m.gun;
     g.position.set(lerp(k.gunU[0], k.gunP[0], S) + D * 0.2, lerp(k.gunU[1], k.gunP[1], S) - (m.melee ? s.sw * 0.2 : 0), lerp(k.gunU[2], k.gunP[2], S) - c.recoil * 0.07 * (1 - S) + (m.melee ? s.sw * 0.2 : 0));
     g.rotation.set(-s.aim - cp + D * 0.8 + (m.melee ? -0.7 + s.sw * 1.9 : 0), 0, s.rl * 0.5);
     hands(m, c, D * 0.8, gal * 0.1);
   },
   orca(m, c, dt, time) {
-    const B = m.B, s = m.st, D = s.dead, mv = Math.max(s.move, 0.12), ph = s.phase, w = (o, a) => Math.sin(ph + o) * a * mv, tw = s.sw, gy = s.tw * (1 - D), ca = Math.cos(gy);
-    B.body.position.y = 0.1 + Math.sin(time * 1.4 + m.seed) * 0.035 + w(0, 0.03) - D * 0.1;
-    B.body.rotation.set(-s.aim * 0.22 * Math.max(0, ca) + w(0.2, 0.04) + s.flinch * 0.05, -tw * 0.45, -s.lean * 0.4 + D * 3.0); B.body.scale.setScalar(1 + s.flinch * 0.04);
-    B.chest.rotation.set(-w(-0.6, 0.05) - s.aim * 0.1, s.lean * 0.12, 0); B.head.rotation.set(-w(-1.2, 0.05) - s.aim * 0.14, s.lean * 0.18 + Math.sin(time * 0.5 + m.seed) * 0.05, 0);
-    B.lumbar.rotation.set(w(0.9, 0.12), -s.lean * 0.25 + tw * 0.7, 0); B.tail1.rotation.set(w(1.7, 0.22), -s.lean * 0.3 + tw * 0.8, 0); B.tail2.rotation.set(w(2.5, 0.3), -s.lean * 0.3 + tw * 0.6, 0); B.fluke.rotation.set(w(3.3, 0.42), 0, 0);
-    const pf = Math.sin(time * 1.1 + m.seed) * 0.12; B.pecL.rotation.set(0.1 + w(1, 0.1), 0, 0.12 + pf + s.lean * 0.4); B.pecR.rotation.set(0.1 + w(1, 0.1), 0, -0.12 - pf + s.lean * 0.4);
+    // Cruising is a slow, shallow beat; a sprint is a deep porpoising stroke with the flippers swept back.
+    // The tail whack: the head goes under while the tail rears up and back, then the whole stock comes down flat.
+    const B = m.B, s = m.st, D = s.dead, sp = s.spr, amp = clamp(s.move, 0.12, 1) * (0.5 + 0.8 * sp), ph = s.phase, w = (o, a) => Math.sin(ph + o) * a * amp, tw = s.sw, gy = s.tw * (1 - D), ca = Math.cos(gy);
+    const u = c.whack || 0, up = u <= 0 ? 0 : u < 0.5 ? smooth(u / 0.5) : u < 0.62 ? lerp(1, -1, Math.pow((u - 0.5) / 0.12, 1.6)) : -(1 - smooth((u - 0.62) / 0.5)), rear = Math.max(0, up), slam = Math.max(0, -up), hit = u > 0.62 ? Math.exp(-(u - 0.62) * 9) * Math.sin((u - 0.62) * 40) : 0;
+    B.body.position.y = 0.1 + Math.sin(time * 1.4 + m.seed) * 0.035 + w(0, 0.03) + Math.sin(ph) * 0.1 * sp * amp + rear * 0.1 + slam * 0.14 + hit * 0.05 - D * 0.1;
+    B.body.rotation.set(-s.aim * 0.22 * Math.max(0, ca) * (u > 0 ? 0 : 1) + w(0.2, 0.04) + Math.cos(ph) * 0.09 * sp * amp + rear * 0.4 - slam * 0.04 + s.flinch * 0.05, -tw * 0.45, -s.lean * 0.4 + D * 3.0); B.body.scale.setScalar(1 + s.flinch * 0.04);
+    B.chest.rotation.set(-w(-0.6, 0.05) - s.aim * 0.1 + rear * 0.16 - slam * 0.1, s.lean * 0.12, 0); B.head.rotation.set(-w(-1.2, 0.05) - s.aim * 0.14 + rear * 0.2 - slam * 0.12, s.lean * 0.18 + Math.sin(time * 0.5 + m.seed) * 0.05, 0);
+    const tp = rear - slam * 0.12 + hit * 0.2;
+    B.lumbar.rotation.set(w(0.9, 0.12) + tp * 0.36, -s.lean * 0.25 + tw * 0.7, 0); B.tail1.rotation.set(w(1.7, 0.22) + tp * 0.6, -s.lean * 0.3 + tw * 0.8, 0); B.tail2.rotation.set(w(2.5, 0.3) + tp * 0.7, -s.lean * 0.3 + tw * 0.6, 0); B.fluke.rotation.set(w(3.3, 0.42) + rear * 0.8 - slam * 0.1, 0, 0);
+    const pf = Math.sin(time * 1.1 + m.seed) * 0.12 * (1 - sp), sw = sp * 0.45 + rear * 0.3; B.pecL.rotation.set(0.1 + w(1, 0.1), -sw, 0.12 + pf + s.lean * 0.4 + sw * 0.4); B.pecR.rotation.set(0.1 + w(1, 0.1), sw, -0.12 - pf + s.lean * 0.4 - sw * 0.4);
     B.mount.rotation.set(0, gy, 0); const g = m.gun, k = m.cfg; g.position.set(k.gun[0], k.gun[1], k.gun[2] - c.recoil * 0.1); g.rotation.set(-s.aim - B.body.rotation.x * ca + (m.melee ? 0.6 : 0), 0, 0); g.visible = !m.melee || true;
   },
 };

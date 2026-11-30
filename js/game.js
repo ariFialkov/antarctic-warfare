@@ -76,18 +76,20 @@ export class Game {
     if (kind === 'seal') {
       if (!c.swim) { if (c.isPlayer) this.ui.toast('Seals can only dash in the water.'); c.actCd = 0.6; return false; }
       let dx = c.vel.x, dz = c.vel.z; const l = Math.hypot(dx, dz); if (l < 1.5) { dx = Math.sin(c.yaw); dz = Math.cos(c.yaw); } else { dx /= l; dz /= l; }
-      c.dash = 0.38; c.dashX = dx; c.dashZ = dz; c.actCd = 3; this.puff(c.pos.x, c.pos.y + 0.4, c.pos.z, 12, 0xffffff, 2.5, 0.45); if (c.isPlayer) audio.ui(); return true;
+      c.dash = 0.45; c.roll = 0.55; c.dashX = dx; c.dashZ = dz; c.actCd = 3; this.puff(c.pos.x, c.pos.y + 0.4, c.pos.z, 12, 0xffffff, 2.5, 0.45); if (c.isPlayer) audio.ui(); return true;
     }
-    if (kind === 'orca') {
-      c.swing = 0.28; c.actCd = 2.6; const R = c.len * 3 + 3.2, by = c.bodyYaw == null ? c.yaw : c.bodyYaw, tx = c.pos.x - Math.sin(by) * c.len * 1.6, tz = c.pos.z - Math.cos(by) * c.len * 1.6;
-      for (let i = 0; i < 14; i++) { const a = Math.random() * 6.283, d = Math.random() * R * 0.8; this.puff(tx + Math.sin(a) * d, 0.3, tz + Math.cos(a) * d, 1, 0xffffff, 3.5, 0.6); }
-      audio.shot('melee', this.player ? c.pos.distanceTo(this.player.pos) : 999); if (c.isPlayer) this.shake = Math.max(this.shake, 0.35);
-      for (const o of this.chars) { if (!o.alive || !this.hostile(c, o)) continue; const dx = o.pos.x - tx, dz = o.pos.z - tz, d = Math.hypot(dx, dz) || 1; if (d > R + o.r || Math.abs(o.pos.y - c.pos.y) > 4) continue;
-        this.damage(o, 55, c, 'whack'); const kx = (o.pos.x - c.pos.x), kz = (o.pos.z - c.pos.z), kl = Math.hypot(kx, kz) || 1; o.knock = 0.5; o.vel.x = kx / kl * 15; o.vel.z = kz / kl * 15; if (!o.swim) { o.vel.y = 5.5; o.onGround = false; } }
-      for (const v of this.vehicles) if (!v.dead && Math.hypot(v.pos.x - tx, v.pos.z - tz) < R + VEH[v.type].r) this.hitVehicle(v, 60, c);
-      return true;
-    }
+    if (kind === 'orca') { c.whack = 0.0001; c.whackHit = false; c.whackYaw = c.isPlayer ? this.camYaw : c.yaw; c.actCd = 3; if (c.isPlayer) audio.ui(); return true; }
     return false;
+  }
+  // the tail lands: everything under it, in the direction the whack was aimed, is hit and thrown
+  whackLand(c) {
+    const R = c.len * 3 + 3.4, tx = c.pos.x + Math.sin(c.whackYaw) * c.len * 2.1, tz = c.pos.z + Math.cos(c.whackYaw) * c.len * 2.1, gy = Math.max(this.world.h(tx, tz), 0);
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, d = Math.random() * R * 0.85; this.puff(tx + Math.sin(a) * d, gy + 0.2, tz + Math.cos(a) * d, 1, 0xffffff, 5.5, 0.8); }
+    for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283; this.puff(tx + Math.sin(a) * R * 0.9, gy + 0.15, tz + Math.cos(a) * R * 0.9, 1, 0xdff2ff, 1.2, 0.55); }
+    const pd = this.player ? c.pos.distanceTo(this.player.pos) : 999; audio.explode(pd * 1.6); if (pd < 30) this.shake = Math.max(this.shake, 0.55 * (1 - pd / 30));
+    for (const o of this.chars) { if (!o.alive || !this.hostile(c, o)) continue; const d = Math.hypot(o.pos.x - tx, o.pos.z - tz); if (d > R + o.r || Math.abs(o.pos.y - c.pos.y) > 4) continue;
+      this.damage(o, 70, c, 'whack'); const kx = o.pos.x - c.pos.x, kz = o.pos.z - c.pos.z, kl = Math.hypot(kx, kz) || 1; o.knock = 0.55; o.vel.x = kx / kl * 16; o.vel.z = kz / kl * 16; if (!o.swim) { o.vel.y = 6; o.onGround = false; } }
+    for (const v of this.vehicles) if (!v.dead && Math.hypot(v.pos.x - tx, v.pos.z - tz) < R + VEH[v.type].r) this.hitVehicle(v, 80, c);
   }
   move(c, dt, mx, mz, sprint, jump, act) {
     const w = this.world; let h = w.h(c.pos.x, c.pos.z);
@@ -269,7 +271,7 @@ export class Game {
     if (ai.detour) { ai.detour.t -= dt; mx = Math.sin(ai.detour.a); mz = Math.cos(ai.detour.a); if (ai.detour.t <= 0) ai.detour = null; }
     ai.wantMove = Math.hypot(mx, mz) > 0.3;
     const kind = c.model.kind;
-    if (kind === 'orca' && c.actCd <= 0 && t && t.alive && Math.hypot(t.pos.x - c.pos.x, t.pos.z - c.pos.z) < c.len * 3 + 3 + t.r) this.ability(c);
+    if (kind === 'orca' && c.actCd <= 0 && t && t.alive && Math.hypot(t.pos.x - c.pos.x, t.pos.z - c.pos.z) < c.len * 4 + 3 + t.r) this.ability(c);
     else if (kind === 'seal' && c.swim && sprint && c.actCd <= 0 && Math.random() < dt * 0.5) this.ability(c);
     this.move(c, dt, mx, mz, sprint, jump, sprint);
   }
@@ -397,11 +399,14 @@ export class Game {
     // The body follows the way the animal is travelling while the head and weapon stay on the aim. Orcas carry the
     // weapon on a ring mount that can face any way; penguins and seals twist at the waist, and step backwards rather
     // than turn their back on the target.
+    if (c.roll > 0) c.roll -= dt;
+    if (c.whack > 0) { if (!c.alive) c.whack = 0; else { c.whack += dt; if (!c.whackHit && c.whack >= 0.6) { c.whackHit = true; this.whackLand(c); } if (c.whack > 1.12) c.whack = 0; } }
     if (c.bodyYaw == null) c.bodyYaw = c.yaw;
     if (c.vehicle || !c.alive) { if (c.vehicle) c.bodyYaw = c.yaw; }
     else { const sp = Math.hypot(c.vel.x, c.vel.z), orca = c.model.kind === 'orca', max = orca ? 9 : c.sliding || (c.swim && c.model.kind === 'biped') ? 0 : c.model.kind === 'seal' ? 0.75 : 1.0; let tgt = orca ? c.bodyYaw : c.yaw; c.back = false;
       if (sp > (orca ? 1.2 : 0.8)) { let md = Math.atan2(c.vel.x, c.vel.z), rel = angDiff(md, c.yaw); if (!orca && Math.abs(rel) > 1.9) { md += Math.PI; rel = angDiff(md, c.yaw); c.back = true; } tgt = orca ? md : c.yaw + clamp(rel, -max, max); }
-      c.bodyYaw += angDiff(tgt, c.bodyYaw) * Math.min(1, dt * (orca ? 4.5 : 9));
+      const wh = c.whack > 0 && c.whack < 0.85; if (wh) tgt = c.whackYaw + Math.PI;
+      c.bodyYaw += angDiff(tgt, c.bodyYaw) * Math.min(1, dt * (wh ? 9 : orca ? 4.5 : 9));
       if (!orca) { const tw = angDiff(c.yaw, c.bodyYaw); if (Math.abs(tw) > max) c.bodyYaw = c.yaw - Math.sign(tw) * max; } }
     c.twist = angDiff(c.yaw, c.bodyYaw);
     m.animate(c, dt, this.time);
